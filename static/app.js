@@ -36,9 +36,25 @@ function showPanel(name) {
   $("pay").hidden = name !== "pay";
 }
 
+// Returning users with a saved profile can leave phone, name and email blank:
+// the server falls back to the verified number and what's on file.
+function renderOnFile() {
+  const known = Boolean(session.phone && session.has_profile);
+  $("phone-opt").hidden = !known;
+  $("name-opt").hidden = !(known && session.has_name);
+  $("email-opt").hidden = !(known && session.email_hint);
+  $("email").placeholder = known && session.email_hint ? `Saved: ${session.email_hint}` : "you@example.com";
+  if (!$("resume").files[0]) {
+    $("dz-sub").textContent = session.resume_name
+      ? `On file: ${session.resume_name}${session.resume_uploaded_at ? `, uploaded ${new Date(session.resume_uploaded_at * 1000).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}` : ""}. Upload a new one to replace it.`
+      : "PDF, DOCX or TXT · up to 5 MB · we'll fill in your phone and email from it";
+  }
+}
+
 function renderSession() {
   const v = $("verified");
   const plan = $("plan");
+  renderOnFile();
   if (!session.phone) { v.hidden = true; plan.hidden = true; return; }
   v.hidden = false;
   v.textContent = `✓ ${session.phone} is verified on this device${session.first_name ? ` · welcome back, ${session.first_name}` : ""}`;
@@ -64,10 +80,53 @@ $("tab-resume").addEventListener("click", () => selectTab("resume"));
 $("tab-details").addEventListener("click", () => selectTab("details"));
 
 const dz = $("dropzone");
+const AUTOFILL = ["phone", "name", "email"];
+// Fields the user typed themselves are never overwritten by a resume.
+AUTOFILL.forEach((id) => $(id).addEventListener("input", () => delete $(id).dataset.autofilled));
+
+function autofillNote(text, isError = false) {
+  const note = $("autofill-note");
+  note.hidden = !text;
+  note.textContent = text;
+  note.classList.toggle("error", isError);
+}
+
+// Read the phone number, name and email from the chosen resume and fill them in.
+async function readContacts(file) {
+  autofillNote("Reading your resume…");
+  const body = new FormData();
+  body.append("resume", file);
+  try {
+    const res = await fetch("/api/resume/parse", { method: "POST", body, credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return autofillNote(data.error || "Couldn't read that file.", true);
+    if ($("resume").files[0] !== file) return;  // a newer file was picked meanwhile
+    const filled = [];
+    for (const id of AUTOFILL) {
+      const el = $(id);
+      if (!data[id] || (el.value && !el.dataset.autofilled)) continue;
+      el.value = data[id];
+      el.dataset.autofilled = "1";
+      filled.push(id === "phone" ? "phone number" : id);
+    }
+    autofillNote(filled.length
+      ? `Filled in your ${filled.join(", ").replace(/, ([^,]*)$/, " and $1")} from your resume. Please check below.`
+      : "We couldn't spot a phone number or email in your resume. Please enter them below.");
+  } catch (_) {
+    autofillNote("Couldn't read your resume just now. Please fill in your details below.", true);
+  }
+}
+
 function showFile() {
   const file = $("resume").files[0];
   dz.classList.toggle("has-file", Boolean(file));
   $("dz-title").textContent = file ? `✓ ${file.name}` : "Drop your resume here or browse";
+  if (file) {
+    $("dz-sub").textContent = session.resume_name ? "This will replace the resume we have on file." : "Ava will use this resume.";
+    readContacts(file);
+  } else {
+    renderOnFile();
+  }
 }
 $("resume").addEventListener("change", showFile);
 ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
@@ -177,6 +236,8 @@ $("setup-form").addEventListener("submit", async (e) => {
   if (!$("consent").checked) return setStatus($("setup-status"), "Please tick the consent box.", true);
   busy(button, true);
   try {
+    // A blank number means "use the one this device already verified".
+    if (!$("phone").value.trim() && session.phone) $("phone").value = session.phone.slice(3);
     const e164 = toE164($("phone").value);
     if (!e164) throw new Error("Please enter a valid 10-digit Indian mobile number.");
     if (session.phone !== e164) await startOtp();  // verified numbers skip this

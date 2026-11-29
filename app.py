@@ -6,6 +6,7 @@ User API (the verified-phone cookie comes from OTP sign-in):
   GET  /api/session              which number this browser has verified, and its plan
   POST /api/verify               exchange a Firebase ID token for the verified-phone cookie
   POST /api/logout
+  POST /api/resume/parse         resume file → name, email and phone found in it (nothing stored)
   POST /api/call                 form + resume → consent record → entitlement → Vobiz call
   GET  /api/call/{sid}           call status for the page to poll
   POST /api/pay/order            Razorpay order for a day pass
@@ -21,13 +22,14 @@ import json
 import re
 import sys
 import time
+from datetime import datetime
 
 from aiohttp import web
 
 from agent import auth, config, integrations, obs, otp, payments, quality, store, telephony, vobiz_api
 from agent import whatsapp as wa
 from agent.pipeline import call_handler, check_balances
-from agent.resume import ResumeError, extract_text
+from agent.resume import ResumeError, extract_contacts, extract_text, indian_mobile
 
 # Windows consoles default to cp1252 and crash on non-ASCII log lines.
 for stream in (sys.stdout, sys.stderr):
@@ -47,14 +49,13 @@ def _base_url(request: web.Request) -> str:
     return f"{proto}://{host}"
 
 
-def _indian_mobile(raw: str) -> str:
-    """Return 91XXXXXXXXXX for a valid Indian mobile number, else ""."""
-    digits = re.sub(r"\D", "", raw)
-    if len(digits) == 12 and digits.startswith("91"):
-        digits = digits[2:]
-    elif len(digits) == 11 and digits.startswith("0"):
-        digits = digits[1:]
-    return "91" + digits if re.fullmatch(r"[6-9]\d{9}", digits) else ""
+_indian_mobile = indian_mobile
+
+
+def _mask_email(email: str) -> str:
+    """pr•••@gmail.com: enough for the user to recognise the address on file."""
+    local, _, domain = email.partition("@")
+    return f"{local[:2]}•••@{domain}" if domain else ""
 
 
 # Optional profile fields for users who'd rather not upload a resume: (label, max length).
@@ -72,11 +73,13 @@ def _clean_text(value, limit: int) -> str:
     return re.sub(r"[\x00-\x08\x0b-\x1f<>{}]", "", str(value or "")).strip()[:limit]
 
 
-def _background(doc: str, details: dict) -> str:
+def _background(doc: str, details: dict, uploaded_at: float = 0) -> str:
     """What the coach knows about the user: resume text and/or the typed profile."""
     parts = []
     if doc:
-        parts.append("RESUME:\n" + doc)
+        when = f", uploaded {datetime.fromtimestamp(uploaded_at, store.IST):%d %b %Y}" if uploaded_at else ""
+        parts.append(f"RESUME (latest version{when}; it replaces any older resume mentioned in previous calls):\n"
+                     + doc)
     if details:
         parts.append("PROFILE FROM WEBSITE FORM:\n" + "\n".join(
             f"{DETAIL_FIELDS[k][0]}: {v}" for k, v in details.items() if k in DETAIL_FIELDS))
@@ -118,6 +121,9 @@ async def session(request: web.Request) -> web.Response:
     return web.json_response({
         "phone": "+" + phone, "has_profile": bool(profile.get("resume")),
         "first_name": profile.get("name", "").split(" ")[0],
+        "has_name": bool(profile.get("name")), "email_hint": _mask_email(profile.get("email", "")),
+        "resume_name": profile.get("resume_filename", "") if profile.get("resume_doc") else "",
+        "resume_uploaded_at": profile.get("resume_uploaded_at") if profile.get("resume_doc") else None,
         "free_calls_left": max(0, config.FREE_CALLS - await asyncio.to_thread(store.free_calls_used, phone)),
         "pass_calls_left": (config.DAY_PASS_CALLS - p.get("calls_used", 0)) if p else 0,
         "pass_expires_at": p.get("expires_at") if p else None})
@@ -208,12 +214,43 @@ async def logout(request: web.Request) -> web.Response:
 
 # ---------- calls ----------
 
+def _read_upload(form) -> tuple:
+    """(filename, resume text) for a chosen file, ("", "") when none. Raises ResumeError."""
+    upload = form.get("resume")
+    if isinstance(upload, web.FileField) and upload.filename:
+        return _clean_text(upload.filename, 120), extract_text(upload.filename, upload.file.read())
+    return "", ""
+
+
+async def parse_resume(request: web.Request) -> web.Response:
+    """Read the contact details from a resume so the page can fill in the form.
+    Nothing is stored: the file is sent again with the call request."""
+    try:
+        form = await request.post()
+        filename, text = await asyncio.to_thread(_read_upload, form)
+    except web.HTTPRequestEntityTooLarge:
+        return _error("That file is too large (max 5 MB).", 413)
+    except ResumeError as e:
+        return _error(str(e), 422)
+    if not text:
+        return _error("Please choose a resume file.")
+    found = extract_contacts(text)
+    return web.json_response({**found, "phone": found["phone"][2:]})  # 10 digits, as typed on the form
+
+
 async def request_call(request: web.Request) -> web.Response:
     try:
         form = await request.post()
+        filename, new_doc = await asyncio.to_thread(_read_upload, form)
     except web.HTTPRequestEntityTooLarge:
         return _error("That file is too large (max 5 MB).", 413)
-    phone = _indian_mobile(str(form.get("phone", "")))
+    except ResumeError as e:
+        return _error(str(e), 422)
+    found = extract_contacts(new_doc) if new_doc else {"name": "", "email": "", "phone": ""}
+
+    # Phone: typed on the form, else this browser's verified number, else the one in the resume.
+    raw_phone = str(form.get("phone", "")).strip()
+    phone = _indian_mobile(raw_phone) if raw_phone else (auth.verified_phone(request) or found["phone"])
     if not phone:
         return _error("Please enter a valid 10-digit Indian mobile number.")
     if auth.verified_phone(request) != phone:
@@ -221,26 +258,26 @@ async def request_call(request: web.Request) -> web.Response:
     if form.get("consent") != "yes":
         return _error("Please tick the consent box.")
 
-    # Returning users only give their number: everything else falls back to their
-    # saved profile. The call only goes to the verified number.
+    # Returning users only give their number: everything else falls back to the
+    # latest resume, then their saved profile. The call only goes to the verified number.
     profile = await asyncio.to_thread(store.load_profile, phone)
-    name = re.sub(r"[\x00-\x1f<>{}]", "", str(form.get("name", ""))).strip()[:80] or profile.get("name", "")
-    email = str(form.get("email", "")).strip()[:120] or profile.get("email", "")
+    name = re.sub(r"\s+", " ", _clean_text(form.get("name"), 80)) or profile.get("name", "") or found["name"]
+    email = str(form.get("email", "")).strip()[:120] or found["email"] or profile.get("email", "")
     # Background = an uploaded resume, a short profile typed on the form, or both.
     # Older profiles only have "resume"; treat that as the resume document.
     doc = profile.get("resume_doc", profile.get("resume", "") if "details" not in profile else "")
     details = profile.get("details", {})
-    upload = form.get("resume")
-    if isinstance(upload, web.FileField) and upload.filename:
-        try:
-            doc = extract_text(upload.filename, upload.file.read())
-        except ResumeError as e:
-            return _error(str(e), 422)
+    uploaded_at = profile.get("resume_uploaded_at", 0)
+    if new_doc:
+        # A new upload always replaces the old resume, and the profile typed
+        # alongside the old one, so Ava works from the latest version only.
+        doc, details, uploaded_at = new_doc, {}, time.time()
+        profile.update(resume_filename=filename, resume_uploaded_at=uploaded_at)
     typed = {key: _clean_text(form.get(key), limit) for key, (_, limit) in DETAIL_FIELDS.items()}
     typed = {k: v for k, v in typed.items() if v}
     if typed:
         details = typed
-    resume = _background(doc, details)
+    resume = _background(doc, details, uploaded_at)
     if len(resume.strip()) < 40:
         return _error("Please upload your resume, or tell us a little about yourself: "
                       "your current role and the role you're aiming for.")
@@ -498,6 +535,7 @@ def make_app() -> web.Application:
     app.router.add_post("/otp/answer", otp_answer)
     app.router.add_post("/otp/hangup", otp_hangup)
     app.router.add_post("/api/logout", logout)
+    app.router.add_post("/api/resume/parse", parse_resume)
     app.router.add_post("/api/call", request_call)
     app.router.add_get("/api/call/{sid}", call_status)
     app.router.add_post("/api/pay/order", pay_order)

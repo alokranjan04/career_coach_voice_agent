@@ -300,3 +300,5 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
   .footer-grid { grid-template-columns: 1fr; }
   .brand-text { font-size: 16px; }
 }
+.hint { margin: -6px 0 0; padding: 10px 12px; border-radius: 10px; background: #eef2ff; color: #3730a3; font-size: 13.5px; }
+.hint.error { background: #fef2f2; color: #b91c1c; }

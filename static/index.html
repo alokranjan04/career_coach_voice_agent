@@ -113,7 +113,7 @@
         <div class="start-copy reveal">
           <span class="kicker">Talk to Ava</span>
           <h2>Get your call now</h2>
-          <p>Fill in your details and Ava will call you within seconds. Already spoken with Ava? Just enter your number: your background and previous calls are remembered.</p>
+          <p>Upload your resume and we'll pick up your phone number and email from it. Ava calls you within seconds. Already spoken with Ava? Your resume, details and previous calls are remembered; upload a new resume any time and Ava will use the latest one.</p>
           <p id="plan" class="plan-pill" hidden></p>
           <ul class="checklist">
             <li>Calls come from <strong>+91 80654 81243</strong></li>
@@ -124,17 +124,6 @@
 
         <div id="setup" class="form-card reveal">
           <form id="setup-form" novalidate>
-            <div class="field">
-              <label for="phone">Mobile number</label>
-              <div class="phone-input"><span class="prefix">+91</span><input id="phone" name="phone" type="tel" required inputmode="tel" autocomplete="tel" placeholder="98765 43210"></div>
-              <span id="verified" class="verified" hidden></span>
-            </div>
-
-            <div class="field-row">
-              <div class="field"><label for="name">Your name</label><input id="name" name="name" maxlength="80" autocomplete="name" placeholder="Priya Sharma"></div>
-              <div class="field"><label for="email">Email for your summary</label><input id="email" name="email" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com"></div>
-            </div>
-
             <div class="field">
               <span class="label">Your background</span>
               <div class="segmented" role="tablist" aria-label="Background">
@@ -147,7 +136,7 @@
                   <input id="resume" name="resume" type="file" accept=".pdf,.docx,.txt">
                   <span class="dz-icon" aria-hidden="true">⬆</span>
                   <span class="dz-title" id="dz-title">Drop your resume here or <u>browse</u></span>
-                  <span class="dz-sub">PDF, DOCX or TXT · up to 5 MB · optional if you've called before</span>
+                  <span class="dz-sub" id="dz-sub">PDF, DOCX or TXT · up to 5 MB · we'll fill in your phone and email from it</span>
                 </label>
               </div>
 
@@ -163,6 +152,18 @@
                 <div class="field"><label for="skills">Key skills</label><input id="skills" name="skills" maxlength="300" placeholder="Python, Spark, stakeholder management"></div>
                 <div class="field"><label for="about">Anything else Ava should know <span class="opt">(optional)</span></label><textarea id="about" name="about" maxlength="1500" rows="3" placeholder="What's on your mind about your career right now?"></textarea></div>
               </div>
+            </div>
+
+            <p id="autofill-note" class="hint" hidden></p>
+            <div class="field">
+              <label for="phone">Mobile number <span class="opt" id="phone-opt" hidden>(optional: we'll use your verified number)</span></label>
+              <div class="phone-input"><span class="prefix">+91</span><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="98765 43210"></div>
+              <span id="verified" class="verified" hidden></span>
+            </div>
+
+            <div class="field-row">
+              <div class="field"><label for="name">Your name <span class="opt" id="name-opt" hidden>(optional)</span></label><input id="name" name="name" maxlength="80" autocomplete="name" placeholder="Priya Sharma"></div>
+              <div class="field"><label for="email">Email for your summary <span class="opt" id="email-opt" hidden>(optional)</span></label><input id="email" name="email" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com"></div>
             </div>
 
             <label id="whatsapp-option" class="check" hidden>
