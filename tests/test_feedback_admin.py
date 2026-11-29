@@ -101,3 +101,15 @@ def test_feedback_rate_limited_per_network(world):
     for _ in range(store.FEEDBACK_PER_IP_HOUR):
         assert run(_call("post", "/api/feedback", json={"rating": 4}))[0] == 200
     assert run(_call("post", "/api/feedback", json={"rating": 4}))[0] == 429
+
+
+def test_unexpected_api_failure_returns_a_clear_json_error(world, monkeypatch):
+    def broken():
+        raise RuntimeError("storage unreachable")
+    monkeypatch.setattr(store, "spend_today", broken)
+    monkeypatch.setattr(config, "SESSIONS_BUCKET", "")
+    status, body = run(_call("post", "/api/otp/send", json={"phone": "9812345678"}))
+    assert status == 503 and "isn't connected to its storage" in body["error"]
+    monkeypatch.setattr(config, "SESSIONS_BUCKET", "bucket")
+    status, body = run(_call("post", "/api/otp/send", json={"phone": "9812345678"}))
+    assert status == 500 and body["error"].startswith("Something went wrong on our side")

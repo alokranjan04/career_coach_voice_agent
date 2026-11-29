@@ -29,6 +29,7 @@ import json
 import re
 import sys
 import time
+import traceback
 from datetime import datetime
 
 from aiohttp import web
@@ -820,16 +821,38 @@ async def health(request: web.Request) -> web.Response:
 
 
 @web.middleware
+async def api_errors(request: web.Request, handler):
+    """An unexpected failure in the API: log it in full, answer with JSON the page can show."""
+    try:
+        return await handler(request)
+    except web.HTTPException:
+        raise
+    except Exception:
+        if not request.path.startswith("/api/"):
+            raise
+        obs.log("api_error", f"{request.method} {request.path} failed:\n{traceback.format_exc()}", severity="ERROR")
+        if not config.SESSIONS_BUCKET:
+            return _error("This copy of the site isn't connected to its storage (SESSIONS_BUCKET is not set), "
+                          "so it can't verify numbers or place calls. Use the live site, or fill in .env.", 503)
+        return _error("Something went wrong on our side. Please try again in a minute.", 500)
+
+
+@web.middleware
 async def security_headers(request: web.Request, handler):
     resp = await handler(request)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     resp.headers.setdefault("X-Frame-Options", "DENY")
+    # Pages, CSS and JS: always revalidate (cheap 304s via ETag), so a deploy shows up at
+    # once instead of a new page running on a cached old stylesheet or script.
+    if request.method == "GET" and not request.path.startswith(("/api/", "/internal/")):
+        resp.headers.setdefault("Cache-Control", "no-cache")
     return resp
 
 
 def make_app() -> web.Application:
-    app = web.Application(client_max_size=config.MAX_RESUME_BYTES + 64 * 1024, middlewares=[security_headers])
+    app = web.Application(client_max_size=config.MAX_RESUME_BYTES + 64 * 1024,
+                          middlewares=[security_headers, api_errors])
     app.router.add_get("/", _page("index.html"))
     app.router.add_get("/privacy", _page("privacy.html"))
     app.router.add_get("/terms", _page("terms.html"))

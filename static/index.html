@@ -33,24 +33,14 @@
   </header>
 
   <main>
-    <!-- Hero: the pitch on the left, the way to start on the right, both above the fold -->
-    <section class="hero" id="start">
+    <!-- Hero: one centred column. The pitch, then the card to start, both above the fold. -->
+    <section class="hero hero-centered" id="start">
       <div class="hero-glow" aria-hidden="true"></div>
-      <div class="wrap hero-grid">
+      <div class="wrap hero-stack">
         <div class="hero-copy">
           <span class="eyebrow"><span class="dot"></span> AI career coach · on a phone call</span>
           <h1>Your career coach <span class="grad-text">calls you</span>.</h1>
-          <p class="lead">A focused 10-minute call with <strong>Ava</strong>. Get a clear plan for your next move, or practise a real interview with feedback on every answer. No app to install.</p>
-          <ul class="hero-points">
-            <li><span aria-hidden="true">🎯</span><span><b>Career coaching:</b> one clear goal, a 30-day plan and hand-picked resources by email</span></li>
-            <li><span aria-hidden="true">🎤</span><span><b>Interview practice:</b> real questions from the job description, and Ava coaches every answer as you go</span></li>
-            <li><span aria-hidden="true">🧠</span><span><b>Remembers you:</b> next time, Ava picks up where you left off</span></li>
-          </ul>
-          <ul class="chips" aria-label="Highlights">
-            <li>First call free</li>
-            <li>~10 minutes</li>
-            <li>Private &amp; secure</li>
-          </ul>
+          <p class="lead">Share your resume and the job you want. Ava calls you for a focused 10-minute career coaching session, or interview practice with feedback on every answer.</p>
           <p id="ref-banner" class="hint ref-banner" hidden>🎁 A friend invited you. Your first call with Ava is free.</p>
         </div>
 
@@ -59,37 +49,43 @@
             <form id="setup-form" novalidate>
               <input type="hidden" id="mode" name="mode" value="coaching">
 
-              <!-- Screen 1: share your material, then choose what Ava should do with it -->
+              <!-- Screen 1: resume and job description side by side, then the two choices -->
               <div class="screen" id="screen-input">
                 <p id="scheduled-note" class="hint scheduled-note" hidden></p>
-                <h2 class="card-title">Start with your resume</h2>
-                <div id="panel-resume">
-                  <label class="dropzone dropzone-lg" id="dropzone" for="resume">
-                    <input id="resume" name="resume" type="file" accept=".pdf,.docx,.txt">
-                    <span class="dz-icon" aria-hidden="true">⬆</span>
-                    <span class="dz-title" id="dz-title">Upload your resume <u>browse</u></span>
-                    <span class="dz-sub" id="dz-sub">PDF, DOCX or TXT · up to 5 MB</span>
-                  </label>
-                </div>
-                <div id="panel-details" class="details-panel" hidden>
-                  <div class="field-row">
-                    <div class="field"><label for="current_role">Current role &amp; company</label><input id="current_role" name="current_role" maxlength="160" placeholder="Senior Data Engineer, Infosys"></div>
-                    <div class="field"><label for="experience">Experience</label><input id="experience" name="experience" maxlength="40" placeholder="7 years"></div>
+                <h2 class="card-title sr-only">Share your resume and the job you want</h2>
+                <div class="share-grid">
+                  <div class="share-col">
+                    <p class="col-title"><span class="col-no">1</span> Your resume</p>
+                    <div id="panel-resume" class="col-fill">
+                      <label class="dropzone dropzone-lg" id="dropzone" for="resume">
+                        <input id="resume" name="resume" type="file" accept=".pdf,.docx,.txt">
+                        <span class="dz-icon" aria-hidden="true">⬆</span>
+                        <span class="dz-title" id="dz-title">Upload your resume</span>
+                        <span class="btn btn-ghost btn-sm dz-browse" aria-hidden="true">Browse files</span>
+                        <span class="dz-sub" id="dz-sub">PDF, DOCX or TXT · up to 5 MB</span>
+                      </label>
+                    </div>
+                    <div id="panel-details" class="details-panel col-fill" hidden>
+                      <div class="field-row">
+                        <div class="field"><label for="current_role">Current role &amp; company</label><input id="current_role" name="current_role" maxlength="160" placeholder="Senior Data Engineer, Infosys"></div>
+                        <div class="field"><label for="experience">Experience</label><input id="experience" name="experience" maxlength="40" placeholder="7 years"></div>
+                      </div>
+                      <div class="field-row">
+                        <div class="field"><label for="target_role">Role you're aiming for</label><input id="target_role" name="target_role" maxlength="160" placeholder="Engineering Manager"></div>
+                        <div class="field"><label for="education">Education</label><input id="education" name="education" maxlength="200" placeholder="B.Tech, VIT Vellore"></div>
+                      </div>
+                      <div class="field"><label for="skills">Key skills</label><input id="skills" name="skills" maxlength="300" placeholder="Python, Spark, stakeholder management"></div>
+                      <div class="field"><label for="about">Anything else Ava should know <span class="opt">(optional)</span></label><textarea id="about" name="about" maxlength="1500" rows="2" placeholder="What's on your mind about your career right now?"></textarea></div>
+                    </div>
+                    <button type="button" class="btn btn-link link-toggle" id="toggle-details" aria-expanded="false" aria-controls="panel-details">No resume handy? Type a few details instead</button>
                   </div>
-                  <div class="field-row">
-                    <div class="field"><label for="target_role">Role you're aiming for</label><input id="target_role" name="target_role" maxlength="160" placeholder="Engineering Manager"></div>
-                    <div class="field"><label for="education">Education</label><input id="education" name="education" maxlength="200" placeholder="B.Tech, VIT Vellore"></div>
-                  </div>
-                  <div class="field"><label for="skills">Key skills</label><input id="skills" name="skills" maxlength="300" placeholder="Python, Spark, stakeholder management"></div>
-                  <div class="field"><label for="about">Anything else Ava should know <span class="opt">(optional)</span></label><textarea id="about" name="about" maxlength="1500" rows="2" placeholder="What's on your mind about your career right now?"></textarea></div>
-                </div>
-                <button type="button" class="btn btn-link link-toggle" id="toggle-details" aria-expanded="false" aria-controls="panel-details">No resume handy? Type a few details instead</button>
-                <p id="autofill-note" class="hint" hidden></p>
 
-                <div class="field">
-                  <label for="job_description">Job description <span class="opt">(recommended for interviews)</span></label>
-                  <textarea id="job_description" name="job_description" rows="4" maxlength="4000" placeholder="Paste the job you're aiming for. Ava reads the role, level and must-haves from it."></textarea>
+                  <div class="share-col">
+                    <label class="col-title" for="job_description"><span class="col-no">2</span> The job you want <span class="opt">(optional, best for interview practice)</span></label>
+                    <textarea id="job_description" class="col-fill jd-area" name="job_description" maxlength="4000" placeholder="Paste the job description here. Ava reads the role, level and must-have skills from it, and coaches or interviews you for exactly that job."></textarea>
+                  </div>
                 </div>
+                <p id="autofill-note" class="hint" hidden></p>
 
                 <div class="choice-buttons">
                   <button type="button" class="btn btn-primary btn-lg choice" data-choose="coaching">
@@ -101,7 +97,7 @@
                     <span class="choice-sub">Practice with feedback on every answer</span>
                   </button>
                 </div>
-                <p class="fine">First call free · about 10 minutes · Ava calls your phone</p>
+                <p class="fine">First call free · about 10 minutes · Ava calls your phone · Private &amp; secure</p>
               </div>
 
               <!-- Screen 2: where to call (prefilled from the resume), and the interview extras when needed -->
@@ -247,7 +243,7 @@
           </div>
         </div>
 
-        <!-- Plan and invite box: beside the pitch on desktop, below the card on phones -->
+        <!-- Plan and invite box, under the card -->
         <div class="hero-extra">
           <p id="plan" class="plan-pill" hidden></p>
           <div id="share" class="share-card" hidden>

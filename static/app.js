@@ -375,6 +375,7 @@ function showFile() {
   const file = $("resume").files[0];
   dz.classList.toggle("has-file", Boolean(file));
   $("dz-title").textContent = file ? `✓ ${file.name}` : "Upload your resume";
+  dz.querySelector(".dz-browse").textContent = file ? "Change file" : "Browse files";
   renderOnFileNote();
   if (file) {
     $("dz-sub").textContent = session.resume_name ? "This will replace the resume we have on file." : "Ava will use this resume.";
