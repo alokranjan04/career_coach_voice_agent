@@ -95,12 +95,14 @@ def _job_description(form) -> str:
 def _interview_fields(form) -> tuple:
     """(interview dict, error message) for a mock-interview request."""
     role = re.sub(r"\s+", " ", _clean_text(form.get("iv_role"), 100))
-    if len(role) < 2:
-        return {}, "Please tell us the role you're interviewing for."
+    jd = _job_description(form)
+    # The job description makes the interview real; the role alone is the fallback.
+    if len(jd) < config.MIN_JOB_DESCRIPTION_CHARS and len(role) < 2:
+        return {}, ("Please paste the job description, or at least tell us the role you're interviewing for."
+                    if not jd else "That job description is very short. Paste the full one, or add the role.")
     kind = str(form.get("iv_type", "mixed"))
-    return {"role": role, "company": re.sub(r"\s+", " ", _clean_text(form.get("iv_company"), 100)),
-            "type": kind if kind in config.INTERVIEW_TYPES else "mixed",
-            "job_description": _job_description(form)}, ""
+    return {"role": role if len(role) >= 2 else "", "company": re.sub(r"\s+", " ", _clean_text(form.get("iv_company"), 100)),
+            "type": kind if kind in config.INTERVIEW_TYPES else "mixed", "job_description": jd}, ""
 
 
 def _clean_text(value, limit: int) -> str:
@@ -143,6 +145,7 @@ async def public_config(request: web.Request) -> web.Response:
         "razorpay_key_id": config.RAZORPAY_KEY_ID,
         "free_calls": config.FREE_CALLS, "free_calls_max": config.FREE_CALLS_MAX,
         "referral_bonus_calls": config.REFERRAL_BONUS_CALLS, "day_pass_rupees": config.DAY_PASS_PAISE // 100,
+        "min_job_description_chars": config.MIN_JOB_DESCRIPTION_CHARS,
         "day_pass_calls": config.DAY_PASS_CALLS, "day_pass_hours": config.DAY_PASS_HOURS,
         "whatsapp_available": bool(wa.enabled()), "consent_version": config.CONSENT_VERSION})
 
@@ -302,7 +305,7 @@ async def request_call(request: web.Request) -> web.Response:
         return _error("Please tick the consent box.")
     mode = str(form.get("mode") or config.DEFAULT_MODE)
     if mode not in config.MODES:
-        return _error("Please choose a coaching call or a mock interview.")
+        return _error("Please choose a coaching call or interview practice.")
     interview, problem = _interview_fields(form) if mode == "interview" else ({}, "")
     if problem:
         return _error(problem)
@@ -332,7 +335,7 @@ async def request_call(request: web.Request) -> web.Response:
         if mode == "coaching":
             return _error("Please upload your resume, or tell us a little about yourself: "
                           "your current role and the role you're aiming for.")
-        # A mock interview works from the role alone; the background only sharpens it.
+        # Interview practice works from the role alone; the background only sharpens it.
         call_background = "(No resume or profile shared. Ask general questions for the role.)"
     if not name:
         return _error("Please enter your name.")

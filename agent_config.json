@@ -18,7 +18,7 @@
     "save_interview_report": {
       "handler": "save_record",
       "sheet_tab": "Interviews",
-      "columns": ["target_role", "company", "overall_score", "verdict", "strengths", "improvements", "practice_next", "questions"],
+      "columns": ["target_role", "company", "strengths", "practice_next", "confidence_note", "questions", "jd_fit"],
       "ends_call": true,
       "needs_review_consent": true
     }

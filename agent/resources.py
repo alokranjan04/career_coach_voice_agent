@@ -122,7 +122,11 @@ def _grounded(prompt: str, usage, timeout: int = 150) -> dict:
 
 def _search(task: str, context: str, usage=None) -> tuple:
     """One grounded request → (parsed JSON, resolved source URLs, supported text)."""
-    candidate = _grounded(context + "\n" + TASKS[task], usage)
+    return _grounded_json(context + "\n" + TASKS[task], usage)
+
+
+def _grounded_json(prompt: str, usage=None) -> tuple:
+    candidate = _grounded(prompt, usage)
     text = "".join(p.get("text", "") for p in candidate.get("content", {}).get("parts", []))
     gm = candidate.get("groundingMetadata", {})
     sources = {_norm(u) for u in (_resolve(c.get("web", {}).get("uri", ""))
@@ -242,6 +246,37 @@ def find_resources(summary: dict, resume: str, usage=None, job_description: str 
     obs.log("research_done", "resources researched",
             **{k: len(v) for k, v in out.items() if isinstance(v, list)})
     return out
+
+
+INTERVIEW_LINKS = """You are preparing study links for a candidate after an interview practice call.
+Use Google Search. Only give URLs that appeared in your search results; never construct or guess a URL.
+They are preparing for: {role}
+For EACH topic below, find the single best free resource to learn it for this role: prefer a clear,
+recent YouTube video by a credible practitioner or teacher; otherwise a well-known article or official documentation.
+TOPICS:
+{topics}
+Return ONLY JSON: {{"links":[{{"topic":"<the topic exactly as given>","title":"","url":"","kind":"video or article"}}]}}"""
+
+
+def find_interview_links(topics: list, role: str, usage=None) -> dict:
+    """{topic: {"title", "url", "kind"}} with verified links only, for the topics the
+    candidate should brush up on after interview practice. One grounded search."""
+    topics = list(dict.fromkeys(t.strip()[:80] for t in topics if str(t or "").strip()))[:5]
+    if not (topics and config.GEMINI_API_KEY and config.RESEARCH_ENABLED):
+        return {}
+    found, sources, _ = _grounded_json(INTERVIEW_LINKS.format(
+        role=role or "the role", topics="\n".join(f"- {t}" for t in topics)), usage)
+    links = {}
+    for item in found.get("links", []) or []:
+        topic, url = str(item.get("topic", "")).strip(), str(item.get("url", ""))
+        if topic not in topics or topic in links:
+            continue
+        verified = _verified_url(url, sources, youtube="youtu" in url)
+        if verified:
+            links[topic] = {"title": str(item.get("title", "")).strip() or topic, "url": verified,
+                            "kind": "video" if "youtu" in verified else "article"}
+    obs.log("research_done", "interview study links researched", topics=len(topics), links=len(links))
+    return links
 
 
 def email_section(res: dict) -> str:

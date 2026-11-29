@@ -130,7 +130,7 @@ def history_text(profile: dict) -> str:
         return "(none: this is the first call)"
     blocks, budget = [], HISTORY_CHARS
     for i, c in reversed(list(enumerate(calls, 1))):
-        kind = "mock interview" if c.get("mode") == "interview" else "coaching call"
+        kind = "interview practice" if c.get("mode") == "interview" else "coaching call"
         head = (f"CALL {i} ({kind}): {c.get('date', '')}, {c.get('duration', 0)} seconds, "
                 f"ended: {c.get('ended', '')}")
         summary = c.get("summary") or {}

@@ -388,3 +388,108 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
 .share-row .btn { flex: none; }
 .admin-table.static tbody tr { cursor: default; }
 .q-list { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+.jd-primary { padding: 0 0 4px; }
+.jd-primary summary { font-size: 14.5px; color: var(--ink); }
+.jd-primary textarea { min-height: 150px; }
+
+/* ---------- hero with the start card (above the fold) ---------- */
+.hero { padding: 40px 0 64px; }
+.hero-grid { grid-template-columns: 1fr minmax(420px, 500px); grid-template-areas: "copy card" "extra card"; gap: 20px 56px; align-items: start; }
+.hero-copy { grid-area: copy; padding-top: 24px; }
+.hero-card { grid-area: card; }
+.hero-extra { grid-area: extra; display: grid; gap: 14px; align-content: start; justify-items: start; }
+.hero-extra:empty, .hero-extra:not(:has(:not([hidden]))) { display: none; }
+.hero h1 { font-size: clamp(34px, 4.4vw, 54px); margin: 16px 0 14px; }
+.hero .lead { margin-bottom: 20px; }
+.hero-points { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; max-width: 540px; }
+.hero-points li { display: grid; grid-template-columns: 28px 1fr; gap: 8px; color: var(--ink-2); font-size: 15.5px; }
+.hero-points b { color: var(--ink); }
+.hero .chips { margin-top: 20px; }
+.hero-extra .share-card { margin-top: 0; max-width: 540px; }
+
+.start-card { padding: 24px; }
+.start-card form { gap: 16px; }
+.card-title { font-size: 20px; font-weight: 800; margin: 0; outline: none; }
+.card-sub { margin: -6px 0 0; font-size: 14px; color: var(--ink-2); }
+.step-pane { display: grid; gap: 16px; animation: fade .2s ease; }
+
+/* stepper */
+.stepper { list-style: none; margin: 0 0 4px; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.stepper li { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted);
+  padding-bottom: 8px; border-bottom: 3px solid var(--line); }
+.stepper li span { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 50%;
+  background: #f1f5f9; font-size: 12px; }
+.stepper li.active { color: var(--brand-dark); border-color: var(--brand); }
+.stepper li.active span { background: var(--brand); color: #fff; }
+.stepper li.done { color: var(--ok); border-color: #a7f3d0; }
+.stepper li.done span { background: #d1fae5; color: var(--ok); }
+.stepper li.reachable { cursor: pointer; }
+
+/* the two kinds of call: big, clearly different from any other control */
+.mode-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mode-card { display: grid; justify-items: start; gap: 4px; text-align: left; padding: 16px; border-radius: 14px; cursor: pointer;
+  background: #fff; border: 2px solid var(--line); font: inherit; color: var(--ink); transition: border-color .15s, box-shadow .15s, background .15s; }
+.mode-card:hover { border-color: #c7d2fe; }
+.mode-card.active { border-color: var(--brand); background: #f5f7ff; box-shadow: 0 0 0 4px rgba(79, 70, 229, .12); }
+.mode-card:focus-visible { outline: 3px solid rgba(79, 70, 229, .35); outline-offset: 2px; }
+.mc-icon { font-size: 22px; line-height: 1; }
+.mc-title { font-weight: 700; font-size: 15.5px; }
+.mc-sub { font-size: 13px; color: var(--muted); line-height: 1.4; }
+
+.step-nav { display: flex; gap: 10px; justify-content: space-between; align-items: center; }
+.step-nav .btn-primary { flex: 1; }
+.link-toggle { justify-self: start; padding: 0; font-size: 14px; }
+.inline-link { padding: 0; font-size: inherit; }
+.details-panel { display: grid; gap: 14px; animation: fade .2s ease; }
+.check-quiet span { color: var(--muted); font-size: 12.5px; }
+.start-card .fine { margin: 0; text-align: center; font-size: 12.5px; color: var(--muted); }
+.start-card .dropzone { padding: 22px 18px; }
+
+@media (max-width: 960px) {
+  .hero-grid { grid-template-columns: 1fr; grid-template-areas: "copy" "card" "extra"; }
+  .hero-copy { padding-top: 0; }
+}
+@media (max-width: 640px) {
+  .hero { padding: 24px 0 48px; }
+  .hero h1 { font-size: 32px; }
+  .hero .lead { font-size: 16px; }
+  .hero-points, .hero .chips { display: none; }  /* phones: get to the card fast */
+  .mode-cards { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .mode-card { padding: 12px; }
+  .mc-sub { font-size: 12px; }
+  .stepper li { font-size: 12px; }
+  .start-card { padding: 18px; }
+}
+.jd-primary textarea { min-height: 110px; }
+.interview-fields { gap: 12px; padding: 14px; }
+@media (max-width: 640px) {
+  /* a small round button that doesn't cover the form */
+  .feedback-fab { font-size: 0; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; right: 10px; bottom: 10px; }
+  .feedback-fab::before { content: "★"; font-size: 18px; }
+}
+.jd-primary textarea { height: 110px; }
+
+/* ---------- share-then-choose card ---------- */
+.screen { display: grid; gap: 14px; animation: fade .2s ease; }
+.dropzone-lg { padding: 28px 18px; }
+.dropzone-lg .dz-title { font-size: 16px; }
+.dropzone-lg .dz-title u { color: var(--brand); }
+.screen .link-toggle { margin-top: -6px; }
+.choice-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+.choice { display: grid; gap: 4px; justify-items: center; text-align: center; padding: 14px 12px; line-height: 1.2; }
+.choice-title { font-size: 15px; font-weight: 700; }
+.choice-sub { font-size: 12.5px; font-weight: 500; opacity: .85; }
+.btn-dark { background: var(--ink); color: #fff; box-shadow: 0 8px 20px -8px rgba(15, 23, 42, .6); }
+.btn-dark:hover { transform: translateY(-1px); background: #1e293b; }
+.choice.suggested { outline: 3px solid rgba(79, 70, 229, .45); outline-offset: 3px; }
+.screen-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: -6px; }
+.back-link { padding: 0; font-size: 14px; text-decoration: none; }
+.mode-pill { padding: 5px 12px; border-radius: 999px; background: #eef2ff; color: var(--brand-dark); font-size: 13px; font-weight: 600; }
+.contact-summary { margin: 0; padding: 12px 14px; border-radius: 12px; background: #f0fdf4; color: #065f46; font-size: 14px; }
+.contact-fields { display: grid; gap: 14px; }
+@media (max-width: 640px) {
+  .choice-buttons { grid-template-columns: 1fr; }
+  .choice { padding: 12px; }
+  .dropzone-lg { padding: 20px 14px; }
+}
+@media (max-width: 640px) { #job_description { min-height: 72px; height: 72px; } .hero .lead { margin-bottom: 14px; } }

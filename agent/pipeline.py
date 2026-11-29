@@ -342,27 +342,31 @@ def _email_footer(call: Call, disclaimer: str) -> list:
             f"Your data and rights: {config.SITE_URL}/my-data · Privacy policy: {config.SITE_URL}/privacy"]
 
 
-def _stars(score) -> str:
-    try:
-        n = max(0, min(5, int(score)))
-    except (TypeError, ValueError):
-        return "not scored"
-    return f"{'★' * n}{'☆' * (5 - n)} ({n}/5)"
+def _text(value) -> str:
+    return str(value or "").strip()
 
 
-def _interview_email(call: Call) -> str:
-    """The mock interview scorecard: overall verdict, then every question."""
-    r = call.summary
-    role = str(r.get("target_role") or call.interview.get("role", "")).strip()
-    company = str(r.get("company") or call.interview.get("company", "")).strip()
+def _study_topics(report: dict) -> list:
+    questions = report.get("questions")
+    return [q["learn_topic"] for q in questions if isinstance(q, dict) and _text(q.get("learn_topic"))] \
+        if isinstance(questions, list) else []
+
+
+def _interview_email(call: Call, links: dict | None = None) -> str:
+    """Interview practice notes: what went well, then every question with Ava's
+    coaching, a model answer and a study link where they should brush up."""
+    r, links = call.summary, links or {}
+    role = _text(r.get("target_role") or call.interview.get("role"))  # read from the JD if not typed
+    company = _text(r.get("company") or call.interview.get("company"))
     body = [f"Hi {call.name},", "",
-            f"Thanks for your mock interview with Ava{f' for {role}' if role else ''}"
-            f"{f' at {company}' if company else ''}. Here's your scorecard.", "",
-            "OVERALL", f"{_stars(r.get('overall_score'))} · Hiring signal: {r.get('verdict') or 'not given'}", ""]
-    for title, key in (("What you did well", "strengths"), ("Fix these before the real interview", "improvements"),
-                       ("Practise next", "practice_next")):
-        if str(r.get(key, "")).strip():
-            body += [title.upper(), str(r[key]).strip(), ""]
+            f"Great work in your interview practice with Ava{f' for {role}' if role else ''}"
+            f"{f' at {company}' if company else ''}. Here are your notes, so you walk in prepared.", ""]
+    if _text(r.get("confidence_note")):
+        body += [f"💪 {_text(r['confidence_note'])}", ""]
+    for title, key in (("What you did well", "strengths"), ("Practise these before the real interview", "practice_next"),
+                       ("How you match the job description", "jd_fit")):
+        if _text(r.get(key)):
+            body += [title.upper(), _text(r[key]), ""]
     questions = r.get("questions")
     if isinstance(questions, list) and questions:
         body += ["QUESTION BY QUESTION", ""]
@@ -370,19 +374,27 @@ def _interview_email(call: Call) -> str:
             if not isinstance(q, dict):
                 body += [f"{i}. {q}", ""]
                 continue
-            body.append(f"{i}. {str(q.get('question', '')).strip()}")
-            body.append(f"   Score: {_stars(q.get('score'))}")
-            for label, key in (("Your answer", "answer_summary"), ("What worked", "went_well"),
-                               ("To improve", "improve"), ("A stronger answer", "stronger_answer")):
-                if str(q.get(key, "")).strip():
-                    body.append(f"   {label}: {str(q[key]).strip()}")
+            body.append(f"{i}. {_text(q.get('question'))}")
+            for label, key in (("Tests", "requirement"), ("You said", "answer_summary"), ("Ava's take", "assessment"),
+                               ("What worked", "went_well"), ("What the interviewer wants", "improve"),
+                               ("A great answer", "model_answer")):
+                if _text(q.get(key)):
+                    body.append(f"   {label}: {_text(q[key])}")
+            link = links.get(_text(q.get("learn_topic")))
+            if link:
+                body.append(f"   Learn more ({link['kind']}): {link['title']}")
+                body.append(f"   {link['url']}")
+            elif _text(q.get("learn_topic")):
+                body.append(f"   Learn more: search for \"{_text(q['learn_topic'])}\" on YouTube")
             body.append("")
-    elif str(questions or "").strip():
-        body += ["QUESTION BY QUESTION", str(questions).strip(), ""]
-    body += ["Ready for another round? Request a new mock interview or a coaching call any time:",
+    elif _text(questions):
+        body += ["QUESTION BY QUESTION", _text(questions), ""]
+    if links:
+        body += ["The study links are only to guide you. They are not promotions, sponsored or affiliate links.", ""]
+    body += ["Want another round before the big day? Request interview practice or a coaching call any time:",
              f"{config.SITE_URL}/#start", ""]
-    body += _email_footer(call, "This scorecard was written by an AI interviewer. Real interviews vary; "
-                                "treat it as practice guidance.")
+    body += _email_footer(call, "These notes were written by an AI interview coach. Real interviews vary; "
+                                "treat them as practice guidance.")
     return "\n".join(body)
 
 
@@ -413,10 +425,15 @@ def _after_call(call: Call) -> None:
 
     found, wa_sid, wa_cost = {}, "", 0.0
     if call.summary and call.mode == "interview":
-        # The scorecard is the product here: no web research, so it costs less and arrives sooner.
+        # One search for study links on the topics they should brush up on; no full research.
+        topics = _study_topics(call.summary)
+        links = (_step(call, "study_links", resources.find_interview_links, topics,
+                       _text(call.summary.get("target_role") or call.interview.get("role")), call.usage) or {}
+                 ) if topics else {}
+        found = {"reading": [{"title": v["title"], "url": v["url"]} for v in links.values()]}
         if _step(call, "email", integrations.send_email, call.email,
-                 "Your mock interview scorecard", _interview_email(call)):
-            call.log("interview scorecard emailed", event="email_sent")
+                 "Your interview practice notes", _interview_email(call, links)):
+            call.log("interview practice notes emailed", event="email_sent", study_links=len(links))
     elif call.summary:
         found = _step(call, "research", resources.find_resources, call.summary, call.resume, call.usage,
                       call.job_description) or {}

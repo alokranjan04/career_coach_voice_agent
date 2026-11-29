@@ -38,7 +38,9 @@ def test_interview_prompt_carries_the_role_company_and_job_description():
                                 {"role": "Product Manager", "company": "", "type": "nonsense",
                                  "job_description": "Own the {resume} roadmap"})
     assert "Role: Product Manager" in text
-    assert "a typical company hiring for this role" in text            # no company given
+    assert "Company: (read it from the job description, if named)" in text  # no company typed
+    no_jd = config.system_prompt("Priya", "r", "(none)", "", False, "interview", {"role": "PM"})
+    assert "Company: a typical company hiring for this role" in no_jd
     assert config.INTERVIEW_TYPES["mixed"] in text                     # unknown style → mixed
     assert "Own the {resume} roadmap" in text                          # JD text kept literally
     assert "save_interview_report" in text and "{" not in text.split("<background>")[1].split("resume")[0]
@@ -58,9 +60,11 @@ def test_mock_interview_needs_a_role(world):
     assert status == 400 and "role" in body["error"] and world.placed == []
 
 
-def test_mock_interview_call_sends_a_scorecard(world, monkeypatch):
-    researched = []
+def test_interview_practice_sends_notes_with_study_links(world, monkeypatch):
+    researched, link_topics = [], []
     monkeypatch.setattr(resources, "find_resources", lambda *a, **k: researched.append(a) or {})
+    monkeypatch.setattr(resources, "find_interview_links", lambda topics, role, usage=None: link_topics.append(
+        (topics, role)) or {t: {"title": "ROI explained", "url": "https://youtu.be/x", "kind": "video"} for t in topics})
     fake = FakeGemini()
 
     async def go():
@@ -82,12 +86,16 @@ def test_mock_interview_call_sends_a_scorecard(world, monkeypatch):
     assert fake.tools[0] == ["save_interview_report"]
 
     to, subject, body = world.mails[-1]
-    assert subject == "Your mock interview scorecard"
-    assert "★★★☆☆ (3/5) · Hiring signal: Maybe" in body
-    assert body.index("FIX THESE BEFORE THE REAL INTERVIEW") < body.index("QUESTION BY QUESTION")
-    assert "1. Walk me through your background." in body and "A stronger answer: Open with" in body
+    assert subject == "Your interview practice notes"
+    assert "💪 Your rollout story already sounds like a Head of AI talking." in body
+    assert "score" not in body.lower() and "★" not in body                 # notes, not a scorecard
+    assert body.index("WHAT YOU DID WELL") < body.index("QUESTION BY QUESTION")
+    assert "1. Walk me through your background." in body and "A great answer: Open with" in body
+    assert "Ava's take: Didn't know yet" in body
+    assert "Learn more (video): ROI explained\n   https://youtu.be/x" in body
     assert "/?ref=" in body and "/feedback?call=" in body
-    assert researched == [] and world.whatsapp == []  # no web research or WhatsApp for interviews
+    assert link_topics == [(["AI ROI measurement"], "Head of AI")]     # one search, weak topics only
+    assert researched == [] and world.whatsapp == []  # no full research or WhatsApp for interviews
 
     tabs = [t for t, _ in world.rows]
     assert "Interviews" in tabs and "Interview_Quality" in tabs and "Quality" not in tabs
@@ -99,7 +107,8 @@ def test_mock_interview_call_sends_a_scorecard(world, monkeypatch):
     assert last["mode"] == "interview" and last["interview"]["role"] == "Head of AI"
     assert profile["last_interview"]["company"] == "Flipkart"
     history = store.history_text(profile)
-    assert "(mock interview)" in history and "Walk me through your background." in history
+    assert "(interview practice)" in history and "Walk me through your background." in history
+    assert "ROI explained" in " ".join(last["resources_sent"])
 
 
 def test_interview_report_lists_are_json_in_the_sheet_when_shared(world, monkeypatch):
@@ -309,3 +318,83 @@ def test_coaching_call_with_a_job_description(world, monkeypatch):
 def test_coaching_prompt_without_a_job_description():
     text = config.system_prompt("Priya", "resume", "(none)")
     assert "<job_description>\n(none given)\n</job_description>" in text
+
+
+JD = ("Head of AI, Marico, Mumbai. Must have: 12+ years in data and AI, 4+ leading teams of 20+; shipped GenAI "
+      "products across sales or supply chain; owned an AI budget and showed ROI to the CXO team.")
+
+
+def _interview_request(world, **fields):
+    async def go():
+        c = await _client(verified_cookie(PHONE))
+        try:
+            r = await c.post("/api/call", data=form(mode="interview", **fields))
+            return r.status, await r.json()
+        finally:
+            await c.close()
+    return run(go())
+
+
+def test_mock_interview_from_a_job_description_alone(world):
+    status, body = _interview_request(world, job_description=JD)
+    assert status == 200, body
+    rec = json.loads(world.db[f"calls/{body['sid']}.json"])
+    assert rec["interview"]["role"] == "" and "Marico" in rec["interview"]["job_description"]
+    prompt = config.system_prompt("Alok", "resume", "(none)", "", False, "interview", rec["interview"])
+    assert "Role: (read it from the job description)" in prompt
+    assert "WHEN THERE IS A JOB DESCRIPTION" in prompt and "owned an AI budget" in prompt
+
+
+def test_mock_interview_rejects_a_too_short_job_description_without_a_role(world):
+    status, body = _interview_request(world, job_description="Head of AI")
+    assert status == 400 and "very short" in body["error"]
+
+
+def test_notes_show_what_each_question_tested(world, monkeypatch):
+    fake = FakeGemini()
+
+    async def go():
+        async with fake as url:
+            monkeypatch.setattr(config, "GEMINI_WS_URL", url)
+            c = await _client(verified_cookie(PHONE))
+            try:
+                r = await c.post("/api/call", data=form(mode="interview", job_description=JD))
+                assert r.status == 200, await r.text()
+                await run_phone_leg(c, world.placed[-1][1])
+            finally:
+                await c.close()
+    run(go())
+    _, subject, body = world.mails[-1]
+    assert subject == "Your interview practice notes" and "for Head of AI at Flipkart" in body
+    assert body.index("HOW YOU MATCH THE JOB DESCRIPTION") < body.index("QUESTION BY QUESTION")
+    assert "   Tests: Shipped GenAI products at scale" in body
+
+
+def test_notes_fall_back_to_a_search_hint_without_a_verified_link():
+    from agent import pipeline
+
+    class Call:
+        sid, name, phone, interview = "s1", "Alok", "919876543210", {}
+        summary = {"target_role": "PM", "questions": [
+            {"question": "Q?", "assessment": "Needs work", "model_answer": "A.", "learn_topic": "PM metrics"}]}
+    body = pipeline._interview_email(Call, {})
+    assert 'Learn more: search for "PM metrics" on YouTube' in body
+
+
+def test_interview_prompt_coaches_every_answer():
+    text = config.system_prompt("Alok", "resume", "(none)", "", False, "interview", {"role": "PM"})
+    for must in ("GIVE FEEDBACK straight away", "STAR method", "WHEN THEY DON'T KNOW",
+                 "WHEN THEY ASK YOU SOMETHING", "try that answer again", "confident"):
+        assert must in text, must
+
+
+def test_study_links_keep_only_links_the_search_backed(monkeypatch):
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "k")
+    monkeypatch.setattr(resources, "_grounded_json", lambda prompt, usage=None: ({"links": [
+        {"topic": "AI ROI measurement", "title": "ROI talk", "url": "https://example.com/roi"},
+        {"topic": "STAR method", "title": "Made up", "url": "https://made-up.example/star"},
+        {"topic": "Not asked", "title": "x", "url": "https://example.com/x"}]},
+        {"https://example.com/roi"}, ""))
+    links = resources.find_interview_links(["AI ROI measurement", "STAR method"], "Head of AI")
+    assert links == {"AI ROI measurement": {"title": "ROI talk", "url": "https://example.com/roi", "kind": "article"}}
+    assert resources.find_interview_links([], "x") == {}

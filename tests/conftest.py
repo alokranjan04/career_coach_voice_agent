@@ -58,6 +58,9 @@ def world(monkeypatch):
     monkeypatch.setattr(resources, "find_resources", lambda s, r, usage=None, job_description="": {
         "videos": [{"title": "Talk", "url": "https://www.youtube.com/watch?v=abcdefghijk", "why": "fits"}],
         "learning": [], "reading": [], "people": [], "people_search": "https://www.linkedin.com/search"})
+    monkeypatch.setattr(resources, "find_interview_links", lambda topics, role, usage=None: {
+        t: {"title": f"Video on {t}", "url": "https://www.youtube.com/watch?v=abcdefghijk", "kind": "video"}
+        for t in topics})
     monkeypatch.setattr(quality, "score_transcript", lambda t, r="", usage=None, mode="coaching": {
         "scores": {k: 4 for k in quality.rubric_for(mode)}, "overall": 4, "issues": [], "best_moment": "good"})
     monkeypatch.setattr(pipeline.time, "sleep", lambda s: None)

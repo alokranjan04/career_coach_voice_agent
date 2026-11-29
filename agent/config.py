@@ -129,6 +129,9 @@ def mask_email(email: str) -> str:
     return f"{user[:1]}…@{domain}" if domain else ""
 
 
+# A pasted job description shorter than this is too thin to stand in for the role.
+MIN_JOB_DESCRIPTION_CHARS = 150
+
 _PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
 
 INTERVIEW_TYPES = {
@@ -150,8 +153,9 @@ def system_prompt(name: str, resume: str, history: str, email: str = "", whatsap
     iv = interview or {}
     values = {
         "name": name, "delivery": channels, "history": history, "resume": resume,
-        "role": iv.get("role", ""),
-        "company": iv.get("company") or "a typical company hiring for this role",
+        "role": iv.get("role") or "(read it from the job description)",
+        "company": iv.get("company") or ("(read it from the job description, if named)" if iv.get("job_description")
+                                         else "a typical company hiring for this role"),
         "interview_type": INTERVIEW_TYPES.get(iv.get("type", ""), INTERVIEW_TYPES["mixed"]),
         "job_description": job_description or iv.get("job_description") or "(none given)",
     }

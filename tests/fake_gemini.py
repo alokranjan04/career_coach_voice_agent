@@ -19,15 +19,18 @@ COACHING_SAVE = {"id": "1", "name": "save_session_summary", "args": {
     "obstacles": "visibility", "next_steps": "1. Publish a case study", "follow_up_wanted": "yes"}}
 
 INTERVIEW_SAVE = {"id": "1", "name": "save_interview_report", "args": {
-    "target_role": "Head of AI", "company": "Flipkart", "overall_score": 3, "verdict": "Maybe",
-    "strengths": "Clear story of the McCain GenAI rollout.", "improvements": "Quantify impact in rupees.",
-    "practice_next": "Two stakeholder-conflict stories.",
+    "target_role": "Head of AI", "company": "Flipkart",
+    "jd_fit": "Shipped GenAI at scale: strong. Owned an AI budget: not yet.",
+    "strengths": "Clear story of the McCain GenAI rollout.", "practice_next": "Two stakeholder-conflict stories.",
+    "confidence_note": "Your rollout story already sounds like a Head of AI talking.",
     "questions": [
         {"question": "Walk me through your background.", "answer_summary": "Led a GenAI rollout for 300 planners.",
-         "score": 4, "went_well": "Clear and short.", "improve": "Lead with the business result.",
-         "stronger_answer": "Open with the 40% effort saved, then how you led it."},
-        {"question": "How would you build an AI team from scratch?", "answer_summary": "Hire engineers first.",
-         "score": 2, "improve": "Cover roles, sequencing and how you measure success."}]}}
+         "assessment": "Strong", "requirement": "Shipped GenAI products at scale", "went_well": "Clear and short.",
+         "improve": "Lead with the business result.",
+         "model_answer": "Open with the 40% effort saved, then how you led it."},
+        {"question": "How do you measure ROI on an AI programme?", "answer_summary": "Said they didn't know.",
+         "assessment": "Didn't know yet", "improve": "Tie each model to a business metric and a baseline.",
+         "model_answer": "Situation: ... Task: ... Action: ... Result: ...", "learn_topic": "AI ROI measurement"}]}}
 
 
 class FakeGemini:

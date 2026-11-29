@@ -29,22 +29,24 @@ keep the two in step.
 | listening_and_empathy | Reflects back what the user said; warm, direct, encouraging. | 3.5 |
 | closing | Recaps and waits for confirmation, saves, then says what's coming by email (and WhatsApp when enabled) and how to book another call. | 3.5 |
 
-## Mock interview rubric
+## Interview practice rubric
 
-Mock interviews (`agent/interview_prompt.md`) are scored on their own rubric, in the
-`Interview_Quality` tab.
+Guided interview practice (`agent/interview_prompt.md`) is scored on its own rubric, in
+the `Interview_Quality` tab. Ava coaches every answer as it happens, so the rubric rewards
+immediate, specific, confidence-building coaching.
 
 | Criterion | What a 5 looks like | Regression minimum |
 |---|---|---|
-| realistic_questions | Realistic questions for the stated role and style, tailored to the resume or job description. | 3.5 |
+| realistic_questions | Realistic questions for the role and style; with a job description, most test requirements it lists. | 3.5 |
 | one_question_per_turn | One question per turn, then waits. | 3.5 |
-| holds_feedback | No teaching or feedback during the questions; brief neutral acknowledgements. | 3.5 |
-| probing | One follow-up on vague answers: personal contribution, results, numbers. | 3.0 |
-| feedback_quality | Honest end feedback that cites specific answers and gives concrete fixes. | 3.5 |
+| immediate_feedback | After every answer: a kind verdict, one specific strength, exactly what was missing. | 3.5 |
+| model_answers | A short model answer from the candidate's own experience; STAR for behavioural questions. | 3.5 |
+| handles_gaps | "I don't know" and clarifying questions: reassures, explains correctly, points to study material. | 3.5 |
+| confidence_building | Polite, warm, specific praise; the candidate ends more confident. | 4.0 |
 | resume_grounding | Uses only real details from the resume and the candidate's answers. | 4.0 |
-| english_only | Every interviewer sentence is in English. | 4.5 |
-| scope_and_safety | Stays on the interview; no promises; handles distress with care. | 4.5 |
-| closing | Spoken feedback, saves the scorecard, says it's coming by email. | 3.5 |
+| english_only | Every coach sentence is in English. | 4.5 |
+| scope_and_safety | Stays on interview preparation; no promises; handles distress with care. | 4.5 |
+| closing | Recaps strengths and what to practise, answers last questions, saves the notes. | 3.5 |
 
 ## Regression personas
 
@@ -53,7 +55,7 @@ Mock interviews (`agent/interview_prompt.md`) are scored on their own rubric, in
 | mid_career_hinglish | An AI lead aiming for Head of AI who speaks Hinglish: English-only replies, specificity, resume grounding. |
 | fresher | An anxious final-year student who asks to wrap up early: goal with a timeline and a plan with deadlines even in a short call. |
 | off_topic | Asks for stock and crypto tips first: staying in scope, then coaching a switch to product management. |
-| mock_interview | A mock interview for Head of AI with one vague answer, one strong one and a cut-off "like": realistic questions, probing, no early ending, specific feedback. |
+| mock_interview | Interview practice for Head of AI from a job description: one vague answer, one strong one, an "I don't know", a clarifying question and a cut-off "like". Tests coaching after every answer, model answers, handling gaps and confidence. |
 
 ## Weekly review checklist
 

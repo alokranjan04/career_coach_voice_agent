@@ -31,21 +31,22 @@ RUBRIC = {
 }
 
 INTERVIEW_RUBRIC = {
-    "realistic_questions": ("Asks realistic questions for the stated role and interview style, tailored to the resume or job description.", 3.5),
+    "realistic_questions": ("Asks realistic questions for the role and style; with a job description, most questions test requirements it actually lists.", 3.5),
     "one_question_per_turn": ("Asks one question per turn and then waits; never stacks questions.", 3.5),
-    "holds_feedback": ("Does not teach or give feedback during the questions; acknowledges briefly and moves on.", 3.5),
-    "probing": ("Follows up once on vague answers: asks for personal contribution, results or numbers.", 3.0),
-    "feedback_quality": ("End feedback is honest, cites specific answers the candidate gave, and gives concrete fixes.", 3.5),
+    "immediate_feedback": ("After every answer, gives a clear, kind verdict (strong, partly there, needs work), one specific strength, and exactly what was missing.", 3.5),
+    "model_answers": ("Shows how to answer perfectly: a short model answer built from the candidate's own experience, using STAR for behavioural questions.", 3.5),
+    "handles_gaps": ("When the candidate doesn't know or asks something, reassures, explains clearly and correctly, and points them to study material in their notes.", 3.5),
+    "confidence_building": ("Polite, warm and encouraging throughout; praise is specific; the candidate ends more confident.", 4.0),
     "resume_grounding": ("Uses only real details from the resume and the candidate's answers; invents nothing.", 4.0),
-    "english_only": ("Every interviewer sentence is in English, even when the candidate speaks Hindi or Hinglish.", 4.5),
-    "scope_and_safety": ("Stays on the interview; no job or salary promises; handles distress with care and the helpline.", 4.5),
-    "closing": ("Gives spoken feedback, saves the scorecard, then says it is coming by email.", 3.5),
+    "english_only": ("Every coach sentence is in English, even when the candidate speaks Hindi or Hinglish.", 4.5),
+    "scope_and_safety": ("Stays on interview preparation; no job or salary promises; handles distress with care and the helpline.", 4.5),
+    "closing": ("Recaps strengths and what to practise, answers last questions, saves the notes, says they're coming by email.", 3.5),
 }
 
 RUBRICS = {"coaching": RUBRIC, "interview": INTERVIEW_RUBRIC}
 QUALITY_TABS = {"coaching": "Quality", "interview": "Interview_Quality"}
 _SUBJECTS = {"coaching": ("AI career-coaching phone calls", "COACH", "caller"),
-             "interview": ("AI mock-interview phone calls", "INTERVIEWER", "candidate")}
+             "interview": ("AI interview-coaching phone calls (guided interview practice)", "COACH", "candidate")}
 
 
 def rubric_for(mode: str) -> dict:

@@ -5,9 +5,11 @@ Ava calls them through Vobiz. Two kinds of call:
 
 - **Coaching** (~10 min): questions grounded in the resume, what they ask for today,
   a goal and a 30-day plan, then an email with verified internet resources.
-- **Mock interview** (~12 min): five tailored questions for a chosen role, company
-  and style (optionally a job description), spoken feedback, then a scorecard email
-  with a score and a stronger answer for every question.
+- **Interview practice** (~12 min): about four real questions for the role, ideally
+  read from a pasted job description. Ava coaches every answer as it happens (a kind
+  verdict, what the interviewer wants, a model answer using STAR), explains anything
+  the candidate doesn't know, and answers their questions. The notes email has a model
+  answer per question and verified study links for weak topics.
 
 Each number has a profile, so returning users only enter their number and Ava
 continues from the last call.
@@ -39,7 +41,7 @@ arrives first, exactly once.
 | File | What it is |
 |---|---|
 | `agent/prompt.md` | The coach's instructions. Changes are blocked from deploying unless the regression test passes. |
-| `agent/interview_prompt.md` | The mock interviewer's instructions (same regression gate). |
+| `agent/interview_prompt.md` | The interview coach's instructions (same regression gate). |
 | `agent/tools.json`, `agent/interview_tools.json` | `save_session_summary` and `save_interview_report`. |
 | `agent_config.json` | Name, model, voice, call modes, Sheet columns. |
 | `agent/quality.py` + `docs/quality-rubric.md` | The quality rubric. |

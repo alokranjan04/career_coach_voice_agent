@@ -1,5 +1,7 @@
-// Web client: verify the number once (OTP), pay if the free calls are used up,
-// send the form (resume and/or profile) to /api/call, then follow the call live.
+// Web client. The hero card asks for a resume and (optionally) a job description,
+// then two buttons choose coaching or interview practice; a short second screen
+// asks where to call. Then verify the number once (voice code), pay if the free
+// calls are used up, send everything to /api/call, and follow the call live.
 import { friendlyOtpError, getConfig, getSession, sendCode, toE164 } from "/static/otp.js";
 import { getAttribution, invitedByFriend } from "/static/attribution.js";
 
@@ -51,7 +53,7 @@ function renderOnFile() {
   if (!$("resume").files[0]) {
     $("dz-sub").textContent = session.resume_name
       ? `On file: ${session.resume_name}${session.resume_uploaded_at ? `, uploaded ${new Date(session.resume_uploaded_at * 1000).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}` : ""}. Upload a new one to replace it.`
-      : "PDF, DOCX or TXT · up to 5 MB · we'll fill in your phone and email from it";
+      : "PDF, DOCX or TXT · up to 5 MB";
   }
 }
 
@@ -65,7 +67,7 @@ function renderReferral() {
   const max = cfg.free_calls_max;
   $("share-text").textContent = `Each friend who has their first call earns you a free call, up to ${max} free calls in total.`
     + (session.referral_bonus ? ` You've earned ${session.referral_bonus} so far.` : "");
-  const message = `I've been using Ava, an AI career coach that calls you for a 10-minute career chat or a mock interview. Your first call is free: ${link}`;
+  const message = `I've been using Ava, an AI career coach that calls you for a 10-minute career chat or interview practice. Your first call is free: ${link}`;
   $("share-wa").href = `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 
@@ -81,25 +83,34 @@ document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("clic
   setTimeout(() => { b.textContent = "Copy"; }, 2000);
 }));
 
-// ---------- coaching call or mock interview ----------
+// ---------- screen 1: share your material, then choose ----------
+const DETAIL_IDS = ["current_role", "experience", "target_role", "education", "skills", "about"];
+const hasDetails = () => DETAIL_IDS.some((id) => $(id).value.trim());
+const jdLength = () => $("job_description").value.trim().length;
+const minJd = () => cfg?.min_job_description_chars ?? 150;
+const hasBackground = () => Boolean($("resume").files[0]) || hasDetails() || Boolean(session.has_profile);
+
+function showScreen(name) {
+  $("screen-input").hidden = name !== "input";
+  $("screen-call").hidden = name !== "call";
+  setStatus($("setup-status"), "");
+  const title = $(`screen-${name}`).querySelector(".card-title");
+  title.setAttribute("tabindex", "-1");
+  title.focus({ preventScroll: true });
+  const card = $("setup").getBoundingClientRect();
+  if (card.top < 0 || card.top > window.innerHeight * 0.6) $("setup").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 function selectMode(mode) {
   currentMode = mode;
   $("mode").value = mode;
-  for (const b of document.querySelectorAll("[data-mode]")) {
-    const on = b.dataset.mode === mode;
-    b.classList.toggle("active", on);
-    b.setAttribute("aria-checked", String(on));
-  }
   const interview = mode === "interview";
+  $("mode-pill").textContent = interview ? "🎤 Interview practice" : "🎯 Career coaching";
   $("interview-fields").hidden = !interview;
-  $("background-label").textContent = interview ? "Your background (helps Ava tailor the questions)" : "Your background";
-  $("jd-label").textContent = interview
-    ? "Paste the job description to make the questions sharper"
-    : "Have a specific job in mind? Paste its job description";
-  $("job_description").placeholder = interview
-    ? "Paste the job description here. Ava will ask questions this job would."
-    : "Paste the job description here. Ava will compare your background with it and plan around it.";
-  $("start-btn").querySelector(".btn-label").textContent = interview ? "🎤 Start my mock interview" : "📞 Call me now";
+  // A job description names the role; ask for it only when there isn't one.
+  $("iv-role-row").hidden = !interview || jdLength() >= minJd();
+  $("call-title").textContent = interview ? "Almost ready for your interview practice" : "Where should Ava call you?";
+  $("start-btn").querySelector(".btn-label").textContent = interview ? "🎤 Start my interview practice" : "📞 Call me now";
   if (interview) {
     const last = session.last_interview || {};
     if (!$("iv_role").value && last.role) $("iv_role").value = last.role;
@@ -108,8 +119,62 @@ function selectMode(mode) {
     if (!$("iv_role").value && $("target_role").value) $("iv_role").value = $("target_role").value;
   }
 }
-document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => selectMode(b.dataset.mode)));
-if (new URLSearchParams(location.search).get("mode") === "interview") selectMode("interview");
+
+function choose(mode) {
+  if (mode === "coaching" && !hasBackground()) {
+    return setStatus($("setup-status"), "Upload your resume, or type a few details about yourself, so Ava can coach you.", true);
+  }
+  selectMode(mode);
+  showScreen("call");
+  if (mode === "interview" && !$("iv-role-row").hidden && !$("iv_role").value) $("iv_role").focus();
+}
+document.querySelectorAll("[data-choose]").forEach((b) => b.addEventListener("click", () => choose(b.dataset.choose)));
+$("back-to-input").addEventListener("click", () => showScreen("input"));
+// Links in posts can point at interview practice: /?mode=interview highlights that button.
+if (new URLSearchParams(location.search).get("mode") === "interview") {
+  document.querySelector('[data-choose="interview"]').classList.add("suggested");
+}
+
+// What must be true before the call is placed: [screen to fix it on, message], or null.
+function callProblem() {
+  if (currentMode === "coaching" && !hasBackground()) {
+    return ["input", "Upload your resume, or type a few details about yourself, so Ava can coach you."];
+  }
+  if (currentMode === "interview" && $("iv_role").value.trim().length < 2 && jdLength() < minJd()) {
+    return ["call", "Tell us the role you're interviewing for, or go back and paste the job description."];
+  }
+  return null;
+}
+
+function renderOnFileNote() {
+  const note = $("on-file-note");
+  const onFile = session.has_profile && !$("resume").files[0] && !hasDetails();
+  note.hidden = !onFile;
+  if (!onFile) return;
+  const change = Object.assign(document.createElement("button"), {
+    type: "button", className: "btn btn-link inline-link", textContent: "Change",
+  });
+  change.addEventListener("click", () => showScreen("input"));
+  note.replaceChildren(`Ava will use ${session.resume_name ? `your resume on file (${session.resume_name})` : "the background you shared before"}. `, change);
+}
+
+// Returning users: number, name and email are on file, so show one line instead of the fields.
+function renderContact() {
+  const known = Boolean(session.phone && session.has_profile && session.has_name && session.email_hint);
+  const editing = $("contact-fields").dataset.editing === "1";
+  $("contact-fields").hidden = known && !editing;
+  $("contact-summary").hidden = !known || editing;
+  if (!known || editing) return;
+  const change = Object.assign(document.createElement("button"), {
+    type: "button", className: "btn btn-link inline-link", textContent: "Change",
+  });
+  change.addEventListener("click", () => {
+    $("contact-fields").dataset.editing = "1";
+    renderContact();
+    $("phone").focus();
+  });
+  $("contact-summary").replaceChildren(`📞 Ava will call ${session.phone} and email ${session.email_hint}. `, change);
+}
 
 function renderSession() {
   const v = $("verified");
@@ -117,6 +182,8 @@ function renderSession() {
   renderOnFile();
   renderReferral();
   $("heard-field").hidden = Boolean(session.has_profile);  // asked once, of new users
+  renderOnFileNote();
+  renderContact();
   if (!session.phone) { v.hidden = true; plan.hidden = true; return; }
   v.hidden = false;
   v.textContent = `✓ ${session.phone} is verified on this device${session.first_name ? ` · welcome back, ${session.first_name}` : ""}`;
@@ -129,17 +196,15 @@ function renderSession() {
       : `Free calls used · invite a friend for another, or a day pass ₹${cfg.day_pass_rupees} for ${cfg.day_pass_calls} calls`;
 }
 
-// ---------- background tabs and resume drop zone ----------
-function selectTab(which) {
-  for (const t of ["resume", "details"]) {
-    const on = t === which;
-    $(`tab-${t}`).classList.toggle("active", on);
-    $(`tab-${t}`).setAttribute("aria-selected", String(on));
-    $(`panel-${t}`).hidden = !on;
-  }
+// Resume upload is the main path; typing a few details is the fallback.
+function showDetails(on) {
+  $("panel-details").hidden = !on;
+  $("panel-resume").hidden = on;
+  $("toggle-details").setAttribute("aria-expanded", String(on));
+  $("toggle-details").textContent = on ? "Have a resume? Upload it instead" : "No resume handy? Type a few details instead";
+  if (on) $("current_role").focus();
 }
-$("tab-resume").addEventListener("click", () => selectTab("resume"));
-$("tab-details").addEventListener("click", () => selectTab("details"));
+$("toggle-details").addEventListener("click", () => showDetails($("panel-details").hidden));
 
 const dz = $("dropzone");
 const AUTOFILL = ["phone", "name", "email"];
@@ -172,17 +237,18 @@ async function readContacts(file) {
       filled.push(id === "phone" ? "phone number" : id);
     }
     autofillNote(filled.length
-      ? `Filled in your ${filled.join(", ").replace(/, ([^,]*)$/, " and $1")} from your resume. Please check below.`
-      : "We couldn't spot a phone number or email in your resume. Please enter them below.");
+      ? `Got it. We've filled in your ${filled.join(", ").replace(/, ([^,]*)$/, " and $1")} for you.`
+      : "Got it. You'll add your number and email in a moment.");
   } catch (_) {
-    autofillNote("Couldn't read your resume just now. Please fill in your details below.", true);
+    autofillNote("Couldn't read your resume just now. You can still continue.", true);
   }
 }
 
 function showFile() {
   const file = $("resume").files[0];
   dz.classList.toggle("has-file", Boolean(file));
-  $("dz-title").textContent = file ? `✓ ${file.name}` : "Drop your resume here or browse";
+  $("dz-title").textContent = file ? `✓ ${file.name}` : "Upload your resume";
+  renderOnFileNote();
   if (file) {
     $("dz-sub").textContent = session.resume_name ? "This will replace the resume we have on file." : "Ava will use this resume.";
     readContacts(file);
@@ -206,7 +272,7 @@ dz.addEventListener("drop", (e) => {
 function show(status) {
   const [orb, plain] = MESSAGES[status] || MESSAGES.calling;
   const text = status === "completed" && currentMode === "interview"
-    ? "Great interview! Your scorecard, with a stronger answer for every question, is on its way to your inbox."
+    ? "Great practice! Your notes, with a model answer for every question, are on their way to your inbox."
     : plain;
   $("orb").className = "orb " + orb;
   setStatus($("call-status"), text, status === "failed" || status === "no_answer");
@@ -245,7 +311,7 @@ async function poll(sid) {
 
 // ---------- steps ----------
 async function requestCall() {
-  setStatus($("setup-status"), currentMode === "interview" ? "Preparing your mock interview…" : "Preparing your call…");
+  setStatus($("setup-status"), currentMode === "interview" ? "Preparing your interview practice…" : "Preparing your call…");
   const body = new FormData($("setup-form"));
   body.append("attribution", JSON.stringify(getAttribution()));
   const res = await fetch("/api/call", { method: "POST", body, credentials: "same-origin" });
@@ -311,12 +377,14 @@ async function pay() {
 // ---------- events ----------
 $("setup-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!$("screen-input").hidden) return;  // Enter on the first screen: the user still has to choose
   const button = $("start-btn");
-  if (currentMode === "interview" && $("iv_role").value.trim().length < 2) {
-    $("iv_role").focus();
-    return setStatus($("setup-status"), "Please tell us the role you're interviewing for.", true);
+  const problem = callProblem();
+  if (problem) {
+    showScreen(problem[0]);
+    return setStatus($("setup-status"), problem[1], true);
   }
-  if (!$("consent").checked) return setStatus($("setup-status"), "Please tick the consent box.", true);
+  if (!$("consent").checked) return setStatus($("setup-status"), "Please tick the box to agree, so Ava can call you.", true);
   busy(button, true);
   try {
     // A blank number means "use the one this device already verified".
@@ -380,6 +448,7 @@ $("again").addEventListener("click", async () => {
   showPanel("form");
   session = await getSession();
   renderSession();
+  showScreen("input");
 });
 
 // ---------- scroll reveal ----------

@@ -155,7 +155,7 @@
       const tiles = [
         ["Signed in", c.signed_in, "verified their number"], ["Requested a call", c.requested_a_call, "have a profile"],
         ["Calls", c.calls, `${c.calls_7d} in the last 7 days`], ["Summaries sent", c.summaries, "calls that reached the recap"],
-        ["Mock interviews", data.users.reduce((n, u) => n + (u.interviews || 0), 0), "of all calls"],
+        ["Interview practice", data.users.reduce((n, u) => n + (u.interviews || 0), 0), "of all calls"],
         ["Allow team review", c.review_allowed, "can see resume and transcripts"],
         ["Feedback", c.feedback, c.avg_rating ? `average ${c.avg_rating} ★` : "no ratings yet"],
       ];
@@ -217,8 +217,8 @@
       $("d-background-wrap").hidden = !u.background;
       $("d-background").textContent = u.background || "";
       $("d-calls").replaceChildren(...(u.calls_detail.length ? u.calls_detail.map((c, i) => {
-        const kind = c.mode === "interview" ? `Mock interview${c.role ? ` (${c.role})` : ""}` : "Coaching";
-        const head = `Call ${i + 1} · ${kind} · ${c.date} · ${Math.round((c.duration || 0) / 60)} min · ${c.ended}${c.summary_saved ? (c.mode === "interview" ? " · scorecard sent" : " · summary sent") : ""}`;
+        const kind = c.mode === "interview" ? `Interview practice${c.role ? ` (${c.role})` : ""}` : "Coaching";
+        const head = `Call ${i + 1} · ${kind} · ${c.date} · ${Math.round((c.duration || 0) / 60)} min · ${c.ended}${c.summary_saved ? (c.mode === "interview" ? " · notes sent" : " · summary sent") : ""}`;
         if (!u.review_allowed) return el("p", { class: "call-line" }, head);
         const sm = c.summary || {};
         return el("details", { class: "call-detail" }, el("summary", {}, head),

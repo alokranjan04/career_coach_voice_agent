@@ -33,7 +33,11 @@ Internship: Data Analyst Intern, a Bengaluru fintech startup (3 months): built P
 Projects: churn prediction in Python (scikit-learn); college fest sponsorship lead. Skills: SQL, Python, Excel, Power BI."""
 
 # name: (resume, first name, persona[, mode, interview settings]). Mode defaults to coaching.
-INTERVIEW = {"role": "Head of AI", "company": "a large FMCG company", "type": "mixed", "job_description": ""}
+INTERVIEW = {"role": "", "company": "", "type": "mixed", "job_description": (
+    "Head of AI, Marico (FMCG), Mumbai. Must have: 12+ years in data and AI, of which 4+ leading teams of 20+; "
+    "built and shipped GenAI or ML products used across sales or supply chain; owned an AI budget and showed ROI to "
+    "the CXO team; hired and grown senior ML leaders. Responsibilities: set the AI roadmap, run the AI COE, "
+    "partner with business heads, govern responsible AI.")}
 
 PERSONAS = {
     "mid_career_hinglish": (RESUME, "Alok",
@@ -49,9 +53,10 @@ PERSONAS = {
         "talk about wanting to move from engineering to a product management role. Short answers. "
         "When the coach recaps, say yes."),
     "mock_interview": (RESUME, "Alok",
-        "You are Alok, in a mock interview for Head of AI. Answer each question in two to four sentences. "
-        "Give one vague answer without numbers, and one strong answer with a clear result. "
-        "Once, reply with just the word 'like' as if you were cut off mid-sentence.",
+        "You are Alok, practising for a Head of AI interview with a coach. Answer each question in two to four "
+        "sentences. Give one vague answer without numbers and one strong answer with a clear result. To one "
+        "question say 'I don't know'. Once ask a clarifying question, like what an AI COE is. Once reply with "
+        "just the word 'like' as if cut off mid-sentence. When offered a retry, accept once.",
         "interview", INTERVIEW),
 }
 
