@@ -93,6 +93,12 @@ def test_full_call(world, monkeypatch):
     assert tabs.count("Sessions") == 1 and tabs.count("Quality") == 1 and tabs.count("Call_Logs") == 1
     call_log = next(r for t, r in world.rows if t == "Call_Logs")
     assert call_log["Plan"] == "free" and call_log["Vobiz (₹)"] == 1.35 and call_log["Cost (₹)"] > 1.35
+    # No team-review consent: transcript and summary text stay out of the Sheet.
+    assert call_log["Transcript"].startswith("(not shared")
+    session_row = next(r for t, r in world.rows if t == "Sessions")
+    assert session_row["goal"] == "(not shared)" and session_row["Name"] == "Alok"
+    # The email asks for a rating, linked to this call.
+    assert f"/feedback?call={sid}" in body
     # Spend ledger and memory
     day = next(json.loads(v) for k, v in world.db.items() if k.startswith("spend/"))
     assert day["calls"] == 1 and day["total_inr"] > 1.35

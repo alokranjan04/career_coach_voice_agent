@@ -72,8 +72,11 @@ def test_retention_cleanup(world, monkeypatch):
     store._write("profiles/911111111111.json", {"phone": "911111111111", "last_active": old, "calls": []})
     store._write("profiles/912222222222.json", {"phone": "912222222222", "last_active": time.time(),
                                                 "calls": [{"ended_at": old}, {"ended_at": time.time()}]})
+    store._write("feedback/old.json", {"id": "old", "at": old, "rating": 3})
+    store._write("feedback/new.json", {"id": "new", "at": time.time(), "rating": 4})
     result = store.retention_cleanup()
-    assert result == {"deleted_profiles": 1, "pruned_calls": 1}
+    assert result == {"deleted_profiles": 1, "pruned_calls": 1, "deleted_feedback": 1}
+    assert [f["id"] for f in store.list_feedback()] == ["new"]
     assert "profiles/911111111111.json" not in world.db
     assert len(store.load_profile("912222222222")["calls"]) == 1
 

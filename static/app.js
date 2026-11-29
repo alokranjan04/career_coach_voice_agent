@@ -40,6 +40,7 @@ function showPanel(name) {
 // the server falls back to the verified number and what's on file.
 function renderOnFile() {
   const known = Boolean(session.phone && session.has_profile);
+  if (known) $("allow_review").checked = Boolean(session.allow_review);  // their last choice
   $("phone-opt").hidden = !known;
   $("name-opt").hidden = !(known && session.has_name);
   $("email-opt").hidden = !(known && session.email_hint);
@@ -152,8 +153,19 @@ function show(status) {
   });
   const done = !["calling", "answered", "in_call"].includes(status);
   $("again").hidden = !done;
+  // Ask for a rating once the call is over; if it never connected, ask what happened.
+  const missed = ["no_answer", "failed"].includes(status);
+  $("rate").hidden = !done || missed;
+  $("report").hidden = !missed;
+  const q = `call=${encodeURIComponent(currentSid)}`;
+  $("report").href = `/feedback?${q}&issue=no_call&source=after_call`;
+  document.querySelectorAll("#rate .star").forEach((a) => {
+    a.href = `/feedback?${q}&rating=${a.dataset.n}&source=after_call`;
+  });
   return done;
 }
+
+let currentSid = "";
 
 async function poll(sid) {
   const started = Date.now();
@@ -180,6 +192,7 @@ async function requestCall() {
   $("setup").hidden = true;
   $("calling").hidden = false;
   $("calling").scrollIntoView({ behavior: "smooth", block: "center" });
+  currentSid = data.sid;
   show("calling");
   poll(data.sid);
 }

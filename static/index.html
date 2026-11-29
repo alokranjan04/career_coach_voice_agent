@@ -26,6 +26,7 @@
         <a href="#benefits">What you get</a>
         <a href="#pricing">Pricing</a>
         <a href="#faq">FAQ</a>
+        <a href="/feedback">Feedback</a>
       </nav>
       <a class="btn btn-primary btn-sm" href="#start">Get a free call</a>
     </div>
@@ -171,6 +172,10 @@
               <span>Also send my summary on WhatsApp to this number.</span>
             </label>
             <label class="check">
+              <input id="allow_review" name="allow_review" type="checkbox" value="yes">
+              <span><b>Optional:</b> let the Tell Your Journey team read my resume and call transcripts to improve Ava. Without this, the team sees only my name, number, email and call times.</span>
+            </label>
+            <label class="check">
               <input id="consent" name="consent" type="checkbox" value="yes" required>
               <span>I want Ava to call this number now. I've read the <a href="/privacy" target="_blank">privacy policy</a> and <a href="/terms" target="_blank">terms</a>. I understand Ava is an AI, my details and calls are processed by Google Gemini, and my background and call transcripts are kept for up to 12 months after my last call so Ava can remember them.</span>
             </label>
@@ -212,6 +217,13 @@
             <li data-step="in_call">On the call with Ava</li>
             <li data-step="completed">Summary on its way</li>
           </ol>
+          <div id="rate" class="rate-card" hidden>
+            <p class="rate-title">How was your call?</p>
+            <div class="stars" role="group" aria-label="Rate your call">
+              <a class="star" data-n="1" aria-label="1 star">★</a><a class="star" data-n="2" aria-label="2 stars">★</a><a class="star" data-n="3" aria-label="3 stars">★</a><a class="star" data-n="4" aria-label="4 stars">★</a><a class="star" data-n="5" aria-label="5 stars">★</a>
+            </div>
+          </div>
+          <a id="report" class="btn btn-link" href="/feedback" hidden>Didn't get the call? Tell us what happened</a>
           <button id="again" type="button" class="btn btn-ghost btn-block" hidden>Back</button>
         </div>
       </div>
@@ -276,7 +288,7 @@
         <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">Tell Your Journey</span></a>
         <p class="footer-note">Ava is an AI career coach that calls you, listens, and helps you plan your next move.</p>
       </div>
-      <div><h4>Product</h4><a href="#how">How it works</a><a href="#benefits">What you get</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></div>
+      <div><h4>Product</h4><a href="#how">How it works</a><a href="#benefits">What you get</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a><a href="/feedback">Feedback and ideas</a></div>
       <div><h4>Your data</h4><a href="/privacy">Privacy policy</a><a href="/terms">Terms of use</a><a href="/my-data">Download or delete my data</a></div>
       <div><h4>Contact</h4><a href="mailto:ranjanalok2032@gmail.com">ranjanalok2032@gmail.com</a><span class="muted">Grievance officer: Alok Ranjan</span></div>
     </div>
@@ -285,6 +297,7 @@
       <span>Ava is an AI. Guidance only, not professional advice.</span>
     </div>
   </footer>
+  <a class="feedback-fab" href="/feedback" aria-label="Give feedback">★ Feedback</a>
   <script type="module" src="/static/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Feedback · Tell Your Journey</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="Tell Your Journey home"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">Tell Your Journey</span></a>
+      <nav class="nav" aria-label="Main"><a href="/#how">How it works</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a><a href="/feedback">Feedback</a></nav>
+      <a class="btn btn-primary btn-sm" href="/#start">Get a free call</a>
+    </div>
+  </header>
+  <section class="page-hero"><div class="wrap narrow"><h1>How was Ava?</h1>
+    <p>Rate your call, tell us what went wrong, or share an idea. We read every message.</p></div></section>
+
+  <main class="page"><div class="wrap narrow"><div class="page-card">
+    <form id="fb-form" class="fb-form" novalidate>
+      <fieldset class="fb-block">
+        <legend>Your rating</legend>
+        <div class="stars stars-lg" id="stars" role="radiogroup" aria-label="Star rating">
+          <button type="button" class="star" role="radio" aria-checked="false" data-n="1" aria-label="1 star, poor">★</button>
+          <button type="button" class="star" role="radio" aria-checked="false" data-n="2" aria-label="2 stars">★</button>
+          <button type="button" class="star" role="radio" aria-checked="false" data-n="3" aria-label="3 stars">★</button>
+          <button type="button" class="star" role="radio" aria-checked="false" data-n="4" aria-label="4 stars">★</button>
+          <button type="button" class="star" role="radio" aria-checked="false" data-n="5" aria-label="5 stars, excellent">★</button>
+        </div>
+        <p id="star-label" class="muted fb-hint">Tap a star</p>
+      </fieldset>
+
+      <fieldset class="fb-block">
+        <legend>Compared with what you expected</legend>
+        <div class="choice-row">
+          <label class="chip"><input type="radio" name="expectation" value="below"><span>Below</span></label>
+          <label class="chip"><input type="radio" name="expectation" value="met"><span>About right</span></label>
+          <label class="chip"><input type="radio" name="expectation" value="above"><span>Better</span></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="fb-block">
+        <legend>Anything go wrong? <span class="opt">Tick all that apply</span></legend>
+        <div class="issue-chips">
+          <label class="chip"><input type="checkbox" name="issues" value="no_call"><span>I didn't receive the call</span></label>
+          <label class="chip"><input type="checkbox" name="issues" value="call_quality"><span>The call dropped or the audio was poor</span></label>
+          <label class="chip"><input type="checkbox" name="issues" value="understanding"><span>Ava didn't understand me well</span></label>
+          <label class="chip"><input type="checkbox" name="issues" value="not_my_question"><span>Ava didn't answer what I asked</span></label>
+          <label class="chip"><input type="checkbox" name="issues" value="too_basic"><span>The advice was too basic for me</span></label>
+          <label class="chip"><input type="checkbox" name="issues" value="too_advanced"><span>The advice was too advanced for me</span></label>
+          <label class="chip"><input type="checkbox" name="issues" value="no_email"><span>I didn't get the summary email</span></label>
+          <label class="chip"><input type="checkbox" name="issues" value="email_not_helpful"><span>The email was poor or not helpful</span></label>
+          <label class="chip"><input type="checkbox" name="issues" value="website"><span>Problem with the website</span></label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="comment">Tell us more, or share an idea to make Ava better</label>
+        <textarea id="comment" rows="5" maxlength="2000" placeholder="e.g. Ava suggested a project, but the email didn't mention it. It would help if…"></textarea>
+      </div>
+
+      <p id="linked" class="hint" hidden></p>
+      <div class="field" id="contact-field">
+        <label for="contact">Phone or email <span class="opt">(optional, only if you'd like a reply)</span></label>
+        <input id="contact" maxlength="120" autocomplete="email" placeholder="you@example.com">
+      </div>
+
+      <button id="send" type="submit" class="btn btn-primary btn-block btn-lg">Send feedback</button>
+      <p id="fb-status" class="status" role="status"></p>
+    </form>
+
+    <div id="thanks" class="panel" hidden>
+      <div class="panel-icon" aria-hidden="true">💜</div>
+      <h3>Thank you!</h3>
+      <p>Your feedback reaches us straight away. If something went wrong and you left a way to reach you, we'll get back to you.</p>
+      <a class="btn btn-ghost" href="/">Back to home</a>
+    </div>
+  </div></div></main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div><a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">Tell Your Journey</span></a>
+        <p class="footer-note">Ava is an AI career coach that calls you, listens, and helps you plan your next move.</p></div>
+      <div><h4>Product</h4><a href="/#how">How it works</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a><a href="/feedback">Feedback and ideas</a></div>
+      <div><h4>Your data</h4><a href="/privacy">Privacy policy</a><a href="/terms">Terms of use</a><a href="/my-data">Download or delete my data</a></div>
+      <div><h4>Contact</h4><a href="mailto:ranjanalok2032@gmail.com">ranjanalok2032@gmail.com</a><span class="muted">Grievance officer: Alok Ranjan</span></div>
+    </div>
+    <div class="wrap footer-bottom"><span>© 2026 Tell Your Journey</span><span>Ava is an AI. Guidance only, not professional advice.</span></div>
+  </footer>
+
+  <script type="module">
+    import { getSession } from "/static/otp.js";
+    const $ = (id) => document.getElementById(id);
+    const params = new URLSearchParams(location.search);
+    const LABELS = ["Tap a star", "Poor", "Not great", "Okay", "Good", "Excellent"];
+    let rating = 0;
+
+    function setRating(n) {
+      rating = n;
+      document.querySelectorAll("#stars .star").forEach((b) => {
+        const on = Number(b.dataset.n) <= n;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-checked", String(Number(b.dataset.n) === n));
+      });
+      $("star-label").textContent = LABELS[n];
+    }
+    document.querySelectorAll("#stars .star").forEach((b) => b.addEventListener("click", () => setRating(Number(b.dataset.n))));
+
+    // Links from the call screen and the summary email pre-fill what we already know.
+    const preset = Number(params.get("rating"));
+    if (preset >= 1 && preset <= 5) setRating(preset);
+    const issue = params.get("issue");
+    if (issue) document.querySelectorAll(`input[name="issues"][value="${CSS.escape(issue)}"]`).forEach((i) => { i.checked = true; });
+
+    const s = await getSession().catch(() => ({}));
+    if (s.phone) {
+      $("contact-field").hidden = true;
+      $("linked").hidden = false;
+      $("linked").textContent = `We'll link this to your verified number ${s.phone}, so we can see your call and reply.`;
+    } else if (params.get("call")) {
+      $("contact-field").hidden = true;
+      $("linked").hidden = false;
+      $("linked").textContent = "We'll link this to the call it's about, so we can see what happened.";
+    }
+
+    $("fb-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const status = $("fb-status");
+      const body = {
+        rating,
+        expectation: (document.querySelector('input[name="expectation"]:checked') || {}).value || "",
+        issues: [...document.querySelectorAll('input[name="issues"]:checked')].map((i) => i.value),
+        comment: $("comment").value.trim(),
+        contact: $("contact").value.trim(),
+        call: params.get("call") || "",
+        source: params.get("source") || (params.get("call") ? "email" : "web"),
+      };
+      if (!body.rating && !body.issues.length && !body.comment) {
+        status.textContent = "Please pick a star rating, tick an issue, or write a few words.";
+        status.classList.add("error");
+        return;
+      }
+      $("send").disabled = true;
+      status.classList.remove("error");
+      status.textContent = "Sending…";
+      try {
+        const res = await fetch("/api/feedback", {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Couldn't send. Please try again.");
+        $("fb-form").hidden = true;
+        $("thanks").hidden = false;
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } catch (err) {
+        status.textContent = err.message;
+        status.classList.add("error");
+        $("send").disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

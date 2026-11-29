@@ -60,6 +60,8 @@ CALL_LOG_TAB = env("CALL_LOG_TAB", "Call_Logs")
 GMAIL_USER = env("GMAIL_USER")
 GMAIL_APP_PASSWORD = env("GMAIL_APP_PASSWORD")
 ADMIN_EMAIL = env("ADMIN_EMAIL", "ranjanalok2032@gmail.com")  # alerts and weekly quality review
+# Numbers (91XXXXXXXXXX, comma-separated) that may open /admin after the usual voice-code sign-in.
+ADMIN_PHONES = {p.strip() for p in env("ADMIN_PHONES").split(",") if p.strip()}
 
 # ---------- phone verification (Identity Platform / Firebase Auth) ----------
 GCP_PROJECT = env("GCP_PROJECT", "project-b2f8fd7f-3661-4447-8b6")
@@ -83,7 +85,7 @@ TWILIO_WHATSAPP_FROM = env("TWILIO_WHATSAPP_FROM")  # e.g. whatsapp:+14155238886
 TWILIO_CONTENT_SID = env("TWILIO_CONTENT_SID")  # approved summary template (HX...)
 
 # ---------- data protection (DPDP Act) ----------
-CONSENT_VERSION = "2026-11-25"
+CONSENT_VERSION = "2026-11-29"  # adds the optional team-review consent and feedback
 RETENTION_DAYS = int(env("RETENTION_DAYS", "365"))  # profiles and transcripts after last activity
 
 # ---------- spend guardrails (INR) ----------

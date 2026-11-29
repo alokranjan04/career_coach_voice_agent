@@ -10,7 +10,8 @@
       "handler": "save_record",
       "sheet_tab": "Sessions",
       "columns": ["current_situation", "goal", "strengths", "obstacles", "resume_feedback", "next_steps", "follow_up_wanted", "target_role", "skill_gaps", "todays_ask", "answer", "progress_since_last_call"],
-      "ends_call": true
+      "ends_call": true,
+      "needs_review_consent": true
     }
   }
 }

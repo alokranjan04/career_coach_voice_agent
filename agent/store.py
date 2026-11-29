@@ -210,6 +210,7 @@ def list_consents(phone: str) -> list:
 
 def export_user_data(phone: str) -> dict:
     return {"profile": load_profile(phone), "consents": list_consents(phone),
+            "feedback": [f for f in list_feedback() if f.get("phone") == phone],
             "payments": [p for p in (_read(x) for x in _list("payments/"))
                          if p and p.get("phone_hash") == phone_hash(phone)]}
 
@@ -221,7 +222,7 @@ def delete_user_data(phone: str) -> dict:
     for path in [f"profiles/{phone}.json", f"phones/{phone}.json", f"otp/{phone}.json", *_list(f"consents/{phone}/")]:
         _delete(path)
         removed += 1
-    for path in _list("calls/"):
+    for path in _list("calls/") + _list("feedback/"):
         rec = _read(path) or {}
         if rec.get("phone") == phone:
             _delete(path)
@@ -245,7 +246,35 @@ def retention_cleanup() -> dict:
             profile["calls"] = [c for c in profile["calls"] if c not in old]
             _write(path, profile)
             pruned_calls += len(old)
-    return {"deleted_profiles": deleted_profiles, "pruned_calls": pruned_calls}
+    old_feedback = [f for f in list_feedback() if f.get("at", time.time()) < cutoff]
+    for f in old_feedback:
+        _delete(f"feedback/{f['id']}.json")
+    return {"deleted_profiles": deleted_profiles, "pruned_calls": pruned_calls,
+            "deleted_feedback": len(old_feedback)}
+
+
+# ---------- feedback ----------
+
+FEEDBACK_PER_IP_HOUR = 10
+
+
+def save_feedback(entry: dict, ip: str) -> dict:
+    """Store one feedback entry. Raises RateLimited past FEEDBACK_PER_IP_HOUR per network."""
+    ip_path = f"feedback_ip/{phone_hash(ip or 'unknown')}.json"
+    now = time.time()
+    recent = [t for t in (_read(ip_path) or []) if now - t < 3600]
+    if len(recent) >= FEEDBACK_PER_IP_HOUR:
+        raise RateLimited("Thanks! We've received several messages from you already. Please try again later.")
+    _write(ip_path, recent + [now])
+    entry = {**entry, "id": datetime.now(IST).strftime("%Y%m%dT%H%M%S") + "-" + secrets.token_hex(3), "at": now}
+    _write(f"feedback/{entry['id']}.json", entry)
+    return entry
+
+
+def list_feedback() -> list:
+    """All feedback, newest first."""
+    return sorted((f for f in (_read(p) for p in _list("feedback/")) if f),
+                  key=lambda f: f.get("at", 0), reverse=True)
 
 
 # ---------- spend ledger ----------
@@ -280,6 +309,7 @@ def create(profile: dict, kind: str) -> dict:
     rec = {"sid": secrets.token_hex(6), "token": secrets.token_urlsafe(16),
            "name": profile["name"], "email": profile["email"], "phone": profile["phone"],
            "whatsapp": bool(profile.get("whatsapp_opt_in")) and bool(whatsapp.enabled()),
+           "allow_review": bool(profile.get("allow_review")),
            "resume": profile["resume"], "history": history_text(profile), "entitlement": kind,
            "created": time.time(), "status": "calling", "call_uuid": "", "summary_saved": False}
     _write(f"calls/{rec['sid']}.json", rec)

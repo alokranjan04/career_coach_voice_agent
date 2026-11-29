@@ -95,4 +95,5 @@ def verify(phone: str, code: str) -> None:
         rec["attempts"] = rec.get("attempts", 0) + 1
         store.put_json(f"otp/{phone}.json", rec)
         raise OtpError("That code isn't right. Please check and try again.")
-    store.put_json(f"otp/{phone}.json", {"sends": rec.get("sends", [])})  # keep only the rate-limit history
+    # Keep only the rate-limit history, and when the number was verified (admin sign-in counts).
+    store.put_json(f"otp/{phone}.json", {"sends": rec.get("sends", []), "verified_at": time.time()})

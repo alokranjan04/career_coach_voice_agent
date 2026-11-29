@@ -27,6 +27,7 @@ from agent import (config, costs, integrations, obs, quality, resources, store, 
 GREETING_GUARD_MAX_SECS = 20   # release caller audio even if the greeting never completes
 POST_SAVE_MAX_SECS = 30        # hang up even if the goodbye never arrives
 HANGUP_PAD_SECS = 0.8          # let the phone finish playing the goodbye
+NOT_SHARED = "(not shared: the user didn't allow team review)"
 
 
 class Call:
@@ -35,6 +36,7 @@ class Call:
         self.name, self.email, self.phone = rec["name"], rec["email"], rec["phone"]
         self.resume, self.history = rec["resume"], rec.get("history", "")
         self.whatsapp = bool(rec.get("whatsapp"))
+        self.allow_review = bool(rec.get("allow_review"))  # may the team read the transcript in the Sheet
         self.entitlement = rec.get("entitlement", "free")
         self.call_uuid = rec.get("call_uuid", "")
         self.t0 = time.time()
@@ -319,7 +321,10 @@ def _summary_email(call: Call, resources_text: str) -> str:
             body += [title.upper(), str(sm[key]).strip(), ""]
     if resources_text:
         body += [resources_text]
-    body += ["All the best!", "Ava", "",
+    body += ["HOW WAS YOUR CALL?",
+             "Rate it in 30 seconds, tell us what didn't work, or share an idea:",
+             f"{config.SITE_URL}/feedback?call={call.sid}", "",
+             "All the best!", "Ava", "",
              "This summary was written by an AI coach. Treat it as guidance, not professional advice.",
              f"Your data and rights: {config.SITE_URL}/my-data · Privacy policy: {config.SITE_URL}/privacy"]
     return "\n".join(body)
@@ -394,7 +399,7 @@ def _after_call(call: Call) -> None:
                "Plan", "Cost (₹)", "Vobiz (₹)", "Gemini live (₹)", "Gemini research+QA (₹)", "Quality"],
               [time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(call.t0)), call.sid, call.name, call.email,
                call.phone, duration, call.end_reason, ",".join(sorted(call.tools_done)) or "no",
-               text[:45000], call.entitlement, total, cost["vobiz"], cost["gemini_live"],
+               text[:45000] if call.allow_review else NOT_SHARED, call.entitlement, total, cost["vobiz"], cost["gemini_live"],
                cost["gemini_research_quality"], (q or {}).get("overall", "")])
 
     day = _step(call, "spend_ledger", store.add_spend, cost) or {}

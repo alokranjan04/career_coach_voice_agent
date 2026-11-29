@@ -1,6 +1,6 @@
 """HTTP entry point.
 
-Pages:  GET / · /privacy · /terms · /my-data
+Pages:  GET / · /privacy · /terms · /my-data · /feedback · /admin
 User API (the verified-phone cookie comes from OTP sign-in):
   GET  /api/config               public settings for the page (Firebase, Razorpay key, prices)
   GET  /api/session              which number this browser has verified, and its plan
@@ -13,6 +13,10 @@ User API (the verified-phone cookie comes from OTP sign-in):
   POST /api/pay/verify           checkout result → signature check → day pass
   GET  /api/my-data              download everything stored for the verified number
   POST /api/my-data/delete       erase it
+  POST /api/feedback             stars, issues and ideas (anyone; linked to the number when verified)
+Admin API (verified number listed in ADMIN_PHONES):
+  GET  /api/admin/overview       counts, users and feedback
+  GET  /api/admin/user/{phone}   one user; resume and transcripts only if they allowed team review
 Webhooks: POST /answer, /hangup (Vobiz) · POST /api/razorpay/webhook
 Scheduled (Cloud Scheduler, OIDC-authenticated): POST /internal/cron/{hourly,daily,weekly}
 Other: GET /stream (media WebSocket) · GET /health
@@ -26,7 +30,7 @@ from datetime import datetime
 
 from aiohttp import web
 
-from agent import auth, config, integrations, obs, otp, payments, quality, store, telephony, vobiz_api
+from agent import admin, auth, config, integrations, obs, otp, payments, quality, store, telephony, vobiz_api
 from agent import whatsapp as wa
 from agent.pipeline import call_handler, check_balances
 from agent.resume import ResumeError, extract_contacts, extract_text, indian_mobile
@@ -119,7 +123,8 @@ async def session(request: web.Request) -> web.Response:
     profile = await asyncio.to_thread(store.load_profile, phone)
     p = store.active_pass(profile)
     return web.json_response({
-        "phone": "+" + phone, "has_profile": bool(profile.get("resume")),
+        "phone": "+" + phone, "is_admin": admin.is_admin(phone),
+        "allow_review": bool(profile.get("allow_review")), "has_profile": bool(profile.get("resume")),
         "first_name": profile.get("name", "").split(" ")[0],
         "has_name": bool(profile.get("name")), "email_hint": _mask_email(profile.get("email", "")),
         "resume_name": profile.get("resume_filename", "") if profile.get("resume_doc") else "",
@@ -302,13 +307,15 @@ async def request_call(request: web.Request) -> web.Response:
         return _error(str(e), 429)
 
     whatsapp = form.get("whatsapp") == "yes" and bool(wa.enabled())  # off unless Twilio is fully set up
-    purposes = ["coaching_call", "resume_and_call_memory", "email_summary"] + (["whatsapp_summary"] if whatsapp else [])
+    allow_review = form.get("allow_review") == "yes"  # optional: lets the team read resume and transcripts
+    purposes = (["coaching_call", "resume_and_call_memory", "email_summary"]
+                + (["whatsapp_summary"] if whatsapp else []) + (["team_review"] if allow_review else []))
     await asyncio.to_thread(store.record_consent, phone, purposes, _client_ip(request),
                             request.headers.get("User-Agent", ""))
     if resume != profile.get("resume"):
         profile["resume_updated"] = time.time()
     profile.update(phone=phone, name=name, email=email, resume=resume, resume_doc=doc, details=details,
-                   whatsapp_opt_in=whatsapp)
+                   whatsapp_opt_in=whatsapp, allow_review=allow_review)
     await asyncio.to_thread(store.save_profile, profile)
     rec = await asyncio.to_thread(store.create, profile, kind)
     base = _base_url(request)
@@ -436,6 +443,7 @@ def _erase_sheet_rows(phone: str) -> int:
     call_ids = {r.get("Call") for r in integrations.read_rows(config.CALL_LOG_TAB) if r.get("Phone") == phone}
     n = integrations.delete_rows_where(config.CALL_LOG_TAB, lambda r: r.get("Phone") != phone)
     n += integrations.delete_rows_where("Sessions", lambda r: r.get("Phone") != phone)
+    n += integrations.delete_rows_where("Feedback", lambda r: r.get("Phone") != phone)
     n += integrations.delete_rows_where("Quality", lambda r: r.get("Call") not in call_ids)
     return n
 
@@ -450,6 +458,117 @@ async def my_data_delete(request: web.Request) -> web.Response:
     resp = web.json_response({"ok": True, **result})
     resp.del_cookie(auth.COOKIE, path="/")
     return resp
+
+
+# ---------- feedback ----------
+
+FEEDBACK_ISSUES = {
+    "no_call": "I didn't receive the call",
+    "call_quality": "The call dropped or the audio was poor",
+    "understanding": "Ava didn't understand me well",
+    "not_my_question": "Ava didn't answer what I asked",
+    "too_basic": "The advice was too basic for me",
+    "too_advanced": "The advice was too advanced for me",
+    "no_email": "I didn't get the summary email",
+    "email_not_helpful": "The email was poor or not helpful",
+    "website": "Problem with the website",
+}
+EXPECTATIONS = {"below": "Below what I expected", "met": "About what I expected", "above": "Better than I expected"}
+
+
+def _feedback_alert(entry: dict) -> None:
+    """Email the admin about a low rating or a missed call, so it gets a quick reply."""
+    lines = [f"Rating: {entry.get('rating') or 'none'}", f"Issues: {', '.join(entry['issue_labels']) or 'none'}",
+             f"Expectation: {EXPECTATIONS.get(entry.get('expectation'), 'not given')}",
+             f"Number: {'+' + entry['phone'] if entry.get('phone') else 'not verified'}",
+             f"Contact given: {entry.get('contact') or 'none'}", f"Call: {entry.get('call') or 'none'}",
+             "", entry.get("comment") or "(no comment)", "", f"All feedback: {config.SITE_URL}/admin"]
+    try:
+        integrations.send_email(config.ADMIN_EMAIL, "Ava feedback needs a look", "\n".join(lines))
+    except Exception as e:
+        obs.log("feedback_alert_failed", repr(e), severity="WARNING")
+
+
+async def submit_feedback(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except Exception:
+        return _error("Please send the form again.")
+    try:
+        rating = int(body.get("rating") or 0)
+    except (TypeError, ValueError):
+        rating = 0
+    rating = rating if 1 <= rating <= 5 else 0
+    issues = [k for k in dict.fromkeys(body.get("issues") or []) if k in FEEDBACK_ISSUES]
+    expectation = body.get("expectation") if body.get("expectation") in EXPECTATIONS else ""
+    comment = _clean_text(body.get("comment"), 2000)
+    if not (rating or issues or comment):
+        return _error("Please pick a star rating, tick an issue, or write a few words.")
+
+    # Link it to a number only when we know it: this browser's verified number,
+    # else the number of the call it is about.
+    call = str(body.get("call", ""))[:16]
+    call = call if call.isalnum() else ""
+    phone = auth.verified_phone(request)
+    if not phone and call:
+        phone = ((await asyncio.to_thread(store.load, call)) or {}).get("phone", "")
+    entry = {"rating": rating, "expectation": expectation, "issues": issues,
+             "issue_labels": [FEEDBACK_ISSUES[k] for k in issues], "comment": comment,
+             "contact": "" if phone else _clean_text(body.get("contact"), 120),
+             "call": call, "phone": phone, "source": _clean_text(body.get("source"), 20) or "web"}
+    try:
+        entry = await asyncio.to_thread(store.save_feedback, entry, _client_ip(request))
+    except store.RateLimited as e:
+        return _error(str(e), 429)
+    obs.log("feedback", f"feedback {rating or '-'}★ {','.join(issues)}", rating=rating, issues=issues,
+            expectation=expectation, call_id=call, phone_last4=phone[-4:] if phone else "")
+    if config.SPREADSHEET_ID:
+        await asyncio.to_thread(_step_safe, integrations.append_row, "Feedback",
+                                ["Timestamp", "Feedback", "Phone", "Call", "Rating", "Expectation",
+                                 "Issues", "Comment", "Contact", "Source"],
+                                [datetime.fromtimestamp(entry["at"], store.IST).strftime("%Y-%m-%d %H:%M:%S"),
+                                 entry["id"], phone, call, rating or "", expectation,
+                                 " | ".join(entry["issue_labels"]), comment, entry["contact"], entry["source"]])
+    if (rating and rating <= 2) or "no_call" in issues:
+        asyncio.get_running_loop().run_in_executor(None, _feedback_alert, entry)
+    return web.json_response({"ok": True})
+
+
+def _step_safe(fn, *args) -> None:
+    try:
+        fn(*args)
+    except Exception as e:
+        obs.log("sheet_write_failed", repr(e), severity="WARNING")
+
+
+# ---------- admin ----------
+
+def _admin_phone(request: web.Request) -> str:
+    phone = auth.verified_phone(request)
+    return phone if admin.is_admin(phone) else ""
+
+
+async def admin_overview(request: web.Request) -> web.Response:
+    who = _admin_phone(request)
+    if not who:
+        return _error("Admins only.", 403)
+    data = await asyncio.to_thread(admin.overview)
+    obs.log("admin_view", "admin opened the overview", admin_last4=who[-4:])
+    return web.json_response({**data, "issue_labels": FEEDBACK_ISSUES, "expectations": EXPECTATIONS})
+
+
+async def admin_user(request: web.Request) -> web.Response:
+    who = _admin_phone(request)
+    if not who:
+        return _error("Admins only.", 403)
+    phone = _indian_mobile(request.match_info["phone"])
+    data = await asyncio.to_thread(admin.user_detail, phone) if phone else {}
+    if not data:
+        return _error("No such user.", 404)
+    # Every look at a user's record is logged (DPDP accountability).
+    obs.log("admin_view", "admin opened a user record", admin_last4=who[-4:], phone_last4=phone[-4:],
+            content_shown=data["review_allowed"])
+    return web.json_response(data)
 
 
 # ---------- scheduled jobs ----------
@@ -527,6 +646,8 @@ def make_app() -> web.Application:
     app.router.add_get("/privacy", _page("privacy.html"))
     app.router.add_get("/terms", _page("terms.html"))
     app.router.add_get("/my-data", _page("my-data.html"))
+    app.router.add_get("/feedback", _page("feedback.html"))
+    app.router.add_get("/admin", _page("admin.html"))
     app.router.add_get("/api/config", public_config)
     app.router.add_get("/api/session", session)
     app.router.add_post("/api/verify", verify)
@@ -543,6 +664,9 @@ def make_app() -> web.Application:
     app.router.add_post("/api/razorpay/webhook", razorpay_webhook)
     app.router.add_get("/api/my-data", my_data)
     app.router.add_post("/api/my-data/delete", my_data_delete)
+    app.router.add_post("/api/feedback", submit_feedback)
+    app.router.add_get("/api/admin/overview", admin_overview)
+    app.router.add_get("/api/admin/user/{phone}", admin_user)
     app.router.add_post("/answer", answer)
     app.router.add_post("/hangup", hangup)
     app.router.add_get("/stream", call_handler)

@@ -12,7 +12,11 @@ def save_record(tool_name: str, spec: dict, call, args: dict) -> dict:
     columns = spec.get("columns") or sorted(args)
     header = ["Timestamp", "Call", "Name", "Email", "Phone"] + columns
     row = [datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"), call.sid, call.name, call.email, call.phone]
-    row += [str(args.get(c, "")) for c in columns]
+    if spec.get("needs_review_consent") and not getattr(call, "allow_review", False):
+        # Content stays out of the Sheet unless the user let the team read it.
+        row += ["(not shared)" if str(args.get(c, "")).strip() else "" for c in columns]
+    else:
+        row += [str(args.get(c, "")) for c in columns]
     integrations.append_row(spec.get("sheet_tab", tool_name), header, row)
     return {"success": True}
 
