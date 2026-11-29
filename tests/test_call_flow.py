@@ -84,6 +84,9 @@ def test_full_call(world, monkeypatch):
     # Email with the summary and the not-a-promotion note, and WhatsApp
     to, subject, body = world.mails[-1]
     assert to == "alok@example.com" and "Head of AI" in body and "not promotions" in body
+    # Today's ask and Ava's answer lead the email, before the standing goal.
+    assert body.index("WHAT YOU ASKED TODAY") < body.index("AVA'S ANSWER") < body.index("YOUR GOAL")
+    assert "Vendor management and cost optimisation agent" in body
     assert world.whatsapp == [(PHONE, "Head of AI in 18 months")]
     # Rows: summary, quality score, call log with cost
     tabs = [t for t, _ in world.rows]

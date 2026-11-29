@@ -304,12 +304,16 @@ async def _watchdog(ws, gem, call: Call) -> None:
 
 def _summary_email(call: Call, resources_text: str) -> str:
     sm = call.summary
-    sections = [("Your goal", "goal"), ("Target role", "target_role"),
+    # What was asked and answered on THIS call comes first; the standing goal and
+    # background follow, so a returning user isn't sent last call's summary again.
+    sections = [("What you asked today", "todays_ask"), ("Ava's answer", "answer"),
+                ("Progress since your last call", "progress_since_last_call"),
+                ("Your next steps", "next_steps"), ("Resume suggestions", "resume_feedback"),
+                ("Your goal", "goal"), ("Target role", "target_role"),
                 ("Where you are now", "current_situation"), ("Your strengths", "strengths"),
-                ("Biggest gaps to close", "skill_gaps"), ("What's holding you back", "obstacles"),
-                ("Resume suggestions", "resume_feedback"), ("Your 30-day plan", "next_steps")]
+                ("Biggest gaps to close", "skill_gaps"), ("What's holding you back", "obstacles")]
     body = [f"Hi {call.name},", "",
-            "Thanks for your call with Ava, your AI career coach. Here's your summary.", ""]
+            "Thanks for your call with Ava, your AI career coach. Here's what you discussed today.", ""]
     for title, key in sections:
         if str(sm.get(key, "")).strip():
             body += [title.upper(), str(sm[key]).strip(), ""]

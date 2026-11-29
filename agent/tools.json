@@ -8,6 +8,9 @@
         "parameters": {
           "type": "OBJECT",
           "properties": {
+            "todays_ask": { "type": "STRING", "description": "What the user asked for on THIS call, in their words, e.g. 'project ideas I can build to show cost-optimisation impact'. On a returning call this is usually new; do not copy it from previous calls. If they asked for nothing specific, write what they most wanted help with today." },
+            "answer": { "type": "STRING", "description": "Your full answer to today's ask as you gave it on the call. Include EVERY specific idea, recommendation or example you gave, each with enough detail to act on. For project ideas: the project name, what it does, the main tools or tech, and which gap it closes. Use a numbered list when there is more than one item. Never leave out an idea you suggested, and never add one you didn't." },
+            "progress_since_last_call": { "type": "STRING", "description": "Returning users only: how the next steps from the last call went, as they told you. Empty on a first call." },
             "current_situation": { "type": "STRING", "description": "The user's current role and situation in one or two sentences, as they described it" },
             "goal": { "type": "STRING", "description": "The career goal the user agreed on, in their words, with timeline" },
             "target_role": { "type": "STRING", "description": "The specific target job title(s), e.g. 'Head of AI / Director of AI at an FMCG or consulting firm'" },
@@ -15,10 +18,10 @@
             "strengths": { "type": "STRING", "description": "Two or three strengths drawn from the resume and the conversation" },
             "obstacles": { "type": "STRING", "description": "What the user said is holding them back" },
             "resume_feedback": { "type": "STRING", "description": "The specific resume improvements you suggested; empty if none" },
-            "next_steps": { "type": "STRING", "description": "The two or three concrete 30-day actions the user agreed to, each with its output and deadline, as a numbered list" },
+            "next_steps": { "type": "STRING", "description": "The two or three concrete 30-day actions agreed on THIS call, each with its output and deadline, as a numbered list. Build them around today's ask and answer (e.g. which project to build first and by when), not around the previous call's plan." },
             "follow_up_wanted": { "type": "STRING", "description": "'yes' only if the user themselves asked for another session; otherwise leave empty. Do not ask about it." }
           },
-          "required": ["current_situation", "goal", "target_role", "obstacles", "next_steps"]
+          "required": ["todays_ask", "answer", "current_situation", "goal", "target_role", "obstacles", "next_steps"]
         }
       }
     ]

@@ -27,6 +27,8 @@ CLIENT = """You are a senior career coach preparing follow-up resources for a cl
 Use Google Search. Only give URLs that appeared in your search results; never construct or guess a URL.
 
 CLIENT
+What they asked for on this call: {ask}
+The coach's answer on the call: {answer}
 Current situation: {situation}
 Goal agreed on the call: {goal}
 Target role: {target_role}
@@ -34,13 +36,16 @@ Skill gaps: {gaps}
 Obstacles: {obstacles}
 Agreed next steps: {next_steps}
 Resume excerpt: {resume}
+
+Focus first on what they asked for on this call and the coach's answer: resources that help them act on
+that answer (e.g. build the projects the coach suggested) come before resources for the general goal.
 """
 
 TASKS = {
     "watch": """FIND 2 to 4 YouTube videos (talks, tutorials or interviews by credible practitioners) and 0 to 2 practical articles
-that directly help this client reach the goal or close a skill gap. Prefer recent ones.
+that directly help this client act on the coach's answer to today's ask, then reach the goal or close a skill gap. Prefer recent ones.
 Return ONLY JSON: {{"videos":[{{"title":"","url":"","why":""}}],"reading":[{{"title":"","url":"","why":""}}]}}
-"why" is one sentence tying the item to THIS client's goal or gap.""",
+"why" is one sentence tying the item to THIS client's ask, the coach's answer, or their goal or gap.""",
     "learning": """FIND courses, certifications, executive programmes or degrees ONLY if a skill gap above clearly needs one (0 to 3 items).
 Prefer universities, IIM/IIT/ISB executive programmes, Coursera, edX, or official vendor certifications, available to someone in India.
 If nothing is clearly needed, return an empty list. Never suggest a course just to have one.
@@ -198,6 +203,8 @@ def find_resources(summary: dict, resume: str, usage=None) -> dict:
     if not (config.GEMINI_API_KEY and config.RESEARCH_ENABLED and target):
         return out
     context = CLIENT.format(
+        ask=summary.get("todays_ask", "") or "not stated",
+        answer=summary.get("answer", "") or "not stated",
         situation=summary.get("current_situation", ""), goal=summary.get("goal", ""),
         target_role=target, gaps=summary.get("skill_gaps", "") or "not stated",
         obstacles=summary.get("obstacles", ""), next_steps=summary.get("next_steps", ""),

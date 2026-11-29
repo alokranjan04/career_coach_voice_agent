@@ -47,6 +47,7 @@ class FakeGemini:
                                                             "modelTurn": {"parts": [audio_part(800)]}}}))
                 await ws.send(json.dumps({"serverContent": {"inputTranscription": {"text": "Yes, that's right."}}}))
                 await ws.send(json.dumps({"toolCall": {"functionCalls": [{"id": "1", "name": "save_session_summary", "args": {
+                    "todays_ask": "Project ideas I can build", "answer": "1. Vendor management and cost optimisation agent",
                     "current_situation": "AI lead", "goal": "Head of AI in 18 months", "target_role": "Head of AI",
                     "obstacles": "visibility", "next_steps": "1. Publish a case study", "follow_up_wanted": "yes"}}]}}))
             elif "toolResponse" in m:
