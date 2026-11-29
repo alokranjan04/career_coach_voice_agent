@@ -140,6 +140,8 @@ def history_text(profile: dict) -> str:
                       if _as_text(v).strip()]
         else:
             lines.append("No summary was saved: the call ended before the recap.")
+        if c.get("job_description"):
+            lines.append("Job description they shared for this call: " + c["job_description"][:800])
         if c.get("resources_sent"):
             lines.append("Resources emailed after this call: " + "; ".join(c["resources_sent"]))
         transcript = c.get("transcript", "")
@@ -416,9 +418,10 @@ def gemini_spend_this_month() -> float:
 
 # ---------- call requests ----------
 
-def create(profile: dict, kind: str, mode: str = "coaching", interview: dict | None = None) -> dict:
+def create(profile: dict, kind: str, mode: str = "coaching", interview: dict | None = None,
+           job_description: str = "") -> dict:
     rec = {"sid": secrets.token_hex(6), "token": secrets.token_urlsafe(16),
-           "mode": mode, "interview": interview or {},
+           "mode": mode, "interview": interview or {}, "job_description": job_description,
            "name": profile["name"], "email": profile["email"], "phone": profile["phone"],
            "whatsapp": bool(profile.get("whatsapp_opt_in")) and bool(whatsapp.enabled()),
            "allow_review": bool(profile.get("allow_review")),

@@ -36,6 +36,7 @@ Skill gaps: {gaps}
 Obstacles: {obstacles}
 Agreed next steps: {next_steps}
 Resume excerpt: {resume}
+Job description they're targeting (may be "none"): {job_description}
 
 Focus first on what they asked for on this call and the coach's answer: resources that help them act on
 that answer (e.g. build the projects the coach suggested) come before resources for the general goal.
@@ -194,7 +195,7 @@ def _people_search_link(*terms: str) -> str:
     return "https://www.linkedin.com/search/results/people/?keywords=" + quote_plus(" ".join(t for t in terms if t)[:120])
 
 
-def find_resources(summary: dict, resume: str, usage=None) -> dict:
+def find_resources(summary: dict, resume: str, usage=None, job_description: str = "") -> dict:
     """Return {"videos","learning","people","reading","people_search"} with verified links only.
     Gemini tokens and search queries are added to `usage` (costs.Usage) if given."""
     target = summary.get("target_role") or summary.get("goal", "")
@@ -208,7 +209,8 @@ def find_resources(summary: dict, resume: str, usage=None) -> dict:
         situation=summary.get("current_situation", ""), goal=summary.get("goal", ""),
         target_role=target, gaps=summary.get("skill_gaps", "") or "not stated",
         obstacles=summary.get("obstacles", ""), next_steps=summary.get("next_steps", ""),
-        resume=re.sub(r"\s+", " ", resume)[:3000])
+        resume=re.sub(r"\s+", " ", resume)[:3000],
+        job_description=re.sub(r"\s+", " ", job_description)[:1500] or "none")
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = {task: pool.submit(_search, task, context, usage) for task in TASKS}

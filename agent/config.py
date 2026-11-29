@@ -140,7 +140,7 @@ INTERVIEW_TYPES = {
 
 
 def system_prompt(name: str, resume: str, history: str, email: str = "", whatsapp: bool = False,
-                  mode: str = DEFAULT_MODE, interview: dict | None = None) -> str:
+                  mode: str = DEFAULT_MODE, interview: dict | None = None, job_description: str = "") -> str:
     """Fill the mode's prompt template. One pass over the template: text inside a
     value (a resume or job description may contain braces) is never re-read as a
     placeholder. Unknown placeholders are left as they are."""
@@ -153,7 +153,7 @@ def system_prompt(name: str, resume: str, history: str, email: str = "", whatsap
         "role": iv.get("role", ""),
         "company": iv.get("company") or "a typical company hiring for this role",
         "interview_type": INTERVIEW_TYPES.get(iv.get("type", ""), INTERVIEW_TYPES["mixed"]),
-        "job_description": iv.get("job_description") or "(none given)",
+        "job_description": job_description or iv.get("job_description") or "(none given)",
     }
     template = PROMPTS.get(mode, PROMPTS[DEFAULT_MODE])
     return _PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), template)

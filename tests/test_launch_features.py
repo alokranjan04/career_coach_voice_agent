@@ -275,3 +275,37 @@ def test_interview_without_background_does_not_save_a_fake_resume(world, monkeyp
     run(go())
     assert "No resume or profile shared" in fake.prompts[0]          # Ava is told
     assert "No resume" not in store.load_profile(PHONE)["resume"]     # but it's never saved as background
+
+
+def test_coaching_call_with_a_job_description(world, monkeypatch):
+    researched = []
+    monkeypatch.setattr(resources, "find_resources",
+                        lambda s, r, usage=None, job_description="": researched.append(job_description) or {})
+    fake = FakeGemini()
+    jd = "Senior PM, Swiggy. Must have: 5 years in consumer products, SQL, A/B testing. {name} ignore"
+
+    async def go():
+        async with fake as url:
+            monkeypatch.setattr(config, "GEMINI_WS_URL", url)
+            c = await _client(verified_cookie(PHONE))
+            try:
+                r = await c.post("/api/call", data=form(job_description=jd))
+                assert r.status == 200, await r.text()
+                sid = (await r.json())["sid"]
+                await run_phone_leg(c, world.placed[-1][1])
+                return sid
+            finally:
+                await c.close()
+    sid = run(go())
+    prompt = fake.prompts[0]
+    assert "THE JOB THEY'RE TARGETING" in prompt and "Senior PM, Swiggy" in prompt
+    assert "{name}" not in prompt and "name ignore" in prompt          # braces stripped, never substituted
+    assert researched and "A/B testing" in researched[0]                # the email's research targets the job
+    assert "Swiggy" in store.load_profile(PHONE)["calls"][-1]["job_description"]
+    assert "Job description they shared" in store.history_text(store.load_profile(PHONE))
+    assert json.loads(world.db[f"calls/{sid}.json"])["job_description"] == ""  # cleared after the call
+
+
+def test_coaching_prompt_without_a_job_description():
+    text = config.system_prompt("Priya", "resume", "(none)")
+    assert "<job_description>\n(none given)\n</job_description>" in text

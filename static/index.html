@@ -159,11 +159,12 @@
                   <option value="hr">HR and fit: motivation, strengths, salary talk</option>
                 </select>
               </div>
-              <details class="jd">
-                <summary>Paste the job description <span class="opt">(optional, makes questions sharper)</span></summary>
-                <textarea id="iv_jd" name="iv_jd" rows="5" maxlength="4000" placeholder="Paste the job description here"></textarea>
-              </details>
             </div>
+
+            <details class="jd" id="jd-box">
+              <summary><span id="jd-label">Have a specific job in mind? Paste its job description</span> <span class="opt">(optional)</span></summary>
+              <textarea id="job_description" name="job_description" rows="5" maxlength="4000" placeholder="Paste the job description here. Ava will compare your background with it and plan around it."></textarea>
+            </details>
 
             <div class="field">
               <span class="label" id="background-label">Your background</span>

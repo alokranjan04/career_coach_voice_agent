@@ -87,6 +87,11 @@ def _attribution(raw, request: web.Request) -> dict:
     return attribution.normalize(raw, _own_host(request))
 
 
+def _job_description(form) -> str:
+    """Optional job description for either mode ("iv_jd" is the older field name)."""
+    return _clean_text(form.get("job_description") or form.get("iv_jd"), 4000)
+
+
 def _interview_fields(form) -> tuple:
     """(interview dict, error message) for a mock-interview request."""
     role = re.sub(r"\s+", " ", _clean_text(form.get("iv_role"), 100))
@@ -95,7 +100,7 @@ def _interview_fields(form) -> tuple:
     kind = str(form.get("iv_type", "mixed"))
     return {"role": role, "company": re.sub(r"\s+", " ", _clean_text(form.get("iv_company"), 100)),
             "type": kind if kind in config.INTERVIEW_TYPES else "mixed",
-            "job_description": _clean_text(form.get("iv_jd"), 4000)}, ""
+            "job_description": _job_description(form)}, ""
 
 
 def _clean_text(value, limit: int) -> str:
@@ -372,7 +377,8 @@ async def request_call(request: web.Request) -> web.Response:
     if interview:
         profile["last_interview"] = interview
     await asyncio.to_thread(store.save_profile, profile)
-    rec = await asyncio.to_thread(store.create, {**profile, "resume": call_background}, kind, mode, interview)
+    rec = await asyncio.to_thread(store.create, {**profile, "resume": call_background}, kind, mode, interview,
+                                  _job_description(form))
     base = _base_url(request)
     try:
         await asyncio.to_thread(

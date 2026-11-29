@@ -93,6 +93,12 @@ function selectMode(mode) {
   const interview = mode === "interview";
   $("interview-fields").hidden = !interview;
   $("background-label").textContent = interview ? "Your background (helps Ava tailor the questions)" : "Your background";
+  $("jd-label").textContent = interview
+    ? "Paste the job description to make the questions sharper"
+    : "Have a specific job in mind? Paste its job description";
+  $("job_description").placeholder = interview
+    ? "Paste the job description here. Ava will ask questions this job would."
+    : "Paste the job description here. Ava will compare your background with it and plan around it.";
   $("start-btn").querySelector(".btn-label").textContent = interview ? "🎤 Start my mock interview" : "📞 Call me now";
   if (interview) {
     const last = session.last_interview || {};

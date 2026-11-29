@@ -55,7 +55,7 @@ def world(monkeypatch):
     monkeypatch.setattr(vobiz_api, "balance_inr", lambda: 650.0)
     monkeypatch.setattr(whatsapp, "send_summary",
                         lambda phone, name, s, e, links: w.whatsapp.append((phone, s.get("goal"))) or "SM1")
-    monkeypatch.setattr(resources, "find_resources", lambda s, r, usage=None: {
+    monkeypatch.setattr(resources, "find_resources", lambda s, r, usage=None, job_description="": {
         "videos": [{"title": "Talk", "url": "https://www.youtube.com/watch?v=abcdefghijk", "why": "fits"}],
         "learning": [], "reading": [], "people": [], "people_search": "https://www.linkedin.com/search"})
     monkeypatch.setattr(quality, "score_transcript", lambda t, r="", usage=None, mode="coaching": {

@@ -39,6 +39,7 @@ class Call:
         self.allow_review = bool(rec.get("allow_review"))  # may the team read the transcript in the Sheet
         self.mode = rec.get("mode") if rec.get("mode") in config.MODES else config.DEFAULT_MODE
         self.interview = rec.get("interview") or {}
+        self.job_description = rec.get("job_description", "")
         self.entitlement = rec.get("entitlement", "free")
         self.call_uuid = rec.get("call_uuid", "")
         self.t0 = time.time()
@@ -85,7 +86,8 @@ def _setup_message(call: Call) -> dict:
         "inputAudioTranscription": {},
         "outputAudioTranscription": {},
         "systemInstruction": {"parts": [{"text": config.system_prompt(
-            call.name, call.resume, call.history, call.email, call.whatsapp, call.mode, call.interview)}]},
+            call.name, call.resume, call.history, call.email, call.whatsapp, call.mode, call.interview,
+            call.job_description)}]},
         "tools": config.TOOLS[call.mode],
     }}
 
@@ -416,7 +418,8 @@ def _after_call(call: Call) -> None:
                  "Your mock interview scorecard", _interview_email(call)):
             call.log("interview scorecard emailed", event="email_sent")
     elif call.summary:
-        found = _step(call, "research", resources.find_resources, call.summary, call.resume, call.usage) or {}
+        found = _step(call, "research", resources.find_resources, call.summary, call.resume, call.usage,
+                      call.job_description) or {}
         body = _summary_email(call, resources.email_section(found) if found else "")
         if _step(call, "email", integrations.send_email, call.email,
                  "Your career coaching summary and resources", body):
@@ -494,11 +497,12 @@ def _after_call(call: Call) -> None:
         "date": datetime.now(tools.TZ).strftime("%d %b %Y, %I:%M %p"),
         "duration": duration, "ended": call.end_reason, "mode": call.mode,
         "interview": call.interview if call.mode == "interview" else {},
+        "job_description": call.job_description[:1500],
         "summary": call.summary, "transcript": text if call.transcript else "",
         "resources_sent": [f"{i.get('title') or i.get('name')}: {i['url']}"
                            for k in ("videos", "learning", "reading", "people") for i in found.get(k, [])]})
     _step(call, "status_update", store.update, call.sid,
-          status="completed" if call.summary else "ended", resume="", history="",
+          status="completed" if call.summary else "ended", resume="", history="", job_description="",
           summary_saved=bool(call.summary), ended_reason=call.end_reason)
 
 
