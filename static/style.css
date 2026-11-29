@@ -493,3 +493,14 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
   .dropzone-lg { padding: 20px 14px; }
 }
 @media (max-width: 640px) { #job_description { min-height: 72px; height: 72px; } .hero .lead { margin-bottom: 14px; } }
+
+/* ---------- booking a call for later ---------- */
+.schedule-toggle { justify-self: center; padding: 0; font-size: 14px; text-decoration: none; }
+.schedule-panel { display: grid; gap: 10px; padding: 14px; border: 1px solid #c7d2fe; border-radius: 14px; background: #f8faff; animation: fade .2s ease; }
+.schedule-panel .label { margin: 0; }
+.slot-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.slot { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: #fff; font: 600 13.5px/1 var(--font); color: var(--ink-2); cursor: pointer; }
+.slot:hover { border-color: #c7d2fe; }
+.slot.active { background: #eef2ff; border-color: var(--brand); color: var(--brand-dark); }
+.schedule-panel #schedule-clear { justify-self: start; font-size: 13.5px; }
+.scheduled-note { margin: 0; }

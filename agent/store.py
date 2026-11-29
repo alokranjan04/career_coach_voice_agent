@@ -16,6 +16,7 @@
   referrals/<sha256>.json      who referred a new user (by code) and whether it was credited;
                                kept as a bare marker after deletion so it can't be credited twice
   feedback/<id>.json           feedback from the website
+  schedules/<id>.json          calls booked for later (agent/scheduling.py)
 """
 import base64
 import hashlib
@@ -335,7 +336,7 @@ def delete_user_data(phone: str) -> dict:
     ref_path = f"referrals/{phone_hash(phone)}.json"
     if _read(ref_path):
         _write(ref_path, {"credited": True})
-    for path in _list("calls/") + _list("feedback/"):
+    for path in _list("calls/") + _list("feedback/") + _list("schedules/"):
         rec = _read(path) or {}
         if rec.get("phone") == phone:
             _delete(path)

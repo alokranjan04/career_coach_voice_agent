@@ -42,6 +42,18 @@ for spec in "cc-hourly|0 * * * *|hourly" "cc-daily-retention|30 3 * * *|daily" "
   echo "scheduler job $name: $cron -> /internal/cron/$job"
 done
 
+# ---- calls booked for later: a Cloud Tasks queue (agent/scheduling.py) ----
+# Each booking is one task that POSTs /internal/scheduled/<id> at the booked time with
+# the scheduler account's OIDC token. The app (runtime account) creates the tasks.
+g services enable cloudtasks.googleapis.com
+g tasks queues create scheduled-calls --location=$R --max-attempts=5 --min-backoff=20s 2>/dev/null \
+  && echo "created queue scheduled-calls"
+g projects add-iam-policy-binding $P --member=serviceAccount:$RUNTIME --role=roles/cloudtasks.enqueuer --condition=None >/dev/null
+g iam service-accounts add-iam-policy-binding $SCHED --member=serviceAccount:$RUNTIME --role=roles/iam.serviceAccountUser >/dev/null
+g iam service-accounts add-iam-policy-binding $SCHED --role=roles/iam.serviceAccountTokenCreator \
+  --member=serviceAccount:service-$N@gcp-sa-cloudtasks.iam.gserviceaccount.com >/dev/null
+echo "booking queue ready (the service needs TASKS_QUEUE=scheduled-calls)"
+
 # ---- GitHub Actions: keyless deploy via Workload Identity Federation ----
 g iam service-accounts create career-coach-deployer --display-name="Career coach GitHub deployer" 2>/dev/null
 for role in roles/run.sourceDeveloper roles/serviceusage.serviceUsageConsumer roles/cloudbuild.builds.editor \

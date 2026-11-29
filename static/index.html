@@ -61,6 +61,7 @@
 
               <!-- Screen 1: share your material, then choose what Ava should do with it -->
               <div class="screen" id="screen-input">
+                <p id="scheduled-note" class="hint scheduled-note" hidden></p>
                 <h2 class="card-title">Start with your resume</h2>
                 <div id="panel-resume">
                   <label class="dropzone dropzone-lg" id="dropzone" for="resume">
@@ -167,9 +168,20 @@
                   <input id="allow_review" name="allow_review" type="checkbox" value="yes">
                   <span>Optional: let our team read my resume and call transcripts to improve Ava. Otherwise they see only my name, number, email and call times.</span>
                 </label>
+                <input type="hidden" name="schedule_at" id="schedule_at">
+                <div id="schedule-panel" class="schedule-panel" hidden>
+                  <p class="label" id="slots-label">When should Ava call you? <span class="opt">(IST)</span></p>
+                  <div class="slot-chips" id="slot-chips" role="radiogroup" aria-labelledby="slots-label"></div>
+                  <div class="field">
+                    <label for="schedule-custom">Or pick a time</label>
+                    <input type="datetime-local" id="schedule-custom">
+                  </div>
+                  <button type="button" class="btn btn-link inline-link" id="schedule-clear">Call me now instead</button>
+                </div>
                 <button id="start-btn" type="submit" class="btn btn-primary btn-block btn-lg">
                   <span class="btn-label">📞 Call me now</span><span class="spinner" aria-hidden="true"></span>
                 </button>
+                <button type="button" class="btn btn-link schedule-toggle" id="schedule-toggle" aria-expanded="false" aria-controls="schedule-panel" hidden>🕗 Busy right now? Schedule the call for later</button>
                 <p class="fine">Ava calls from <strong>+91 80654 81243</strong> within seconds · about 10 minutes, in English</p>
               </div>
 
@@ -184,6 +196,15 @@
               <button id="otp-verify" type="button" class="btn btn-primary btn-block">Verify and call me</button>
               <button id="otp-cancel" type="button" class="btn btn-link">Change number</button>
               <p id="otp-status" class="status" role="status"></p>
+            </div>
+
+            <div id="booked" class="panel" hidden>
+              <div class="panel-icon" aria-hidden="true">📅</div>
+              <h3>You're booked</h3>
+              <p id="booked-text"></p>
+              <button id="booked-done" type="button" class="btn btn-primary btn-block">Done</button>
+              <button id="booked-cancel" type="button" class="btn btn-link">Cancel this call</button>
+              <p id="booked-status" class="status" role="status"></p>
             </div>
 
             <div id="pay" class="panel" hidden>

@@ -39,6 +39,132 @@ function showPanel(name) {
   $("setup-form").hidden = name !== "form";
   $("otp").hidden = name !== "otp";
   $("pay").hidden = name !== "pay";
+  $("booked").hidden = name !== "booked";
+}
+
+// ---------- booking a call for later ----------
+// Times are shown and suggested in IST (UTC+5:30, no daylight saving); the server
+// checks the same window: 10 minutes to 7 days ahead, starting 8 am to 10 pm.
+const IST_MS = 5.5 * 3600 * 1000;
+const istLabel = (at) => new Date(at * 1000).toLocaleString("en-IN", {
+  timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit",
+});
+const okTime = (at) => {
+  const now = Date.now() / 1000;
+  const hour = new Date(at * 1000 + IST_MS).getUTCHours();
+  return at >= now + 600 && at <= now + 7 * 86400 && hour >= 8 && hour < 22;
+};
+
+function suggestedSlots() {
+  const now = Date.now();
+  const ist = new Date(now + IST_MS);  // read with getUTC* to get IST fields
+  const at = (dayOffset, h, m = 0) =>
+    (Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + dayOffset, h, m) - IST_MS) / 1000;
+  const inAnHour = Math.ceil((now / 1000 + 3600) / 1800) * 1800;  // next half hour, an hour from now
+  const options = [
+    [inAnHour, "In about an hour"], [at(0, 19), "Today, 7 pm"], [at(0, 21), "Today, 9 pm"],
+    [at(1, 9), "Tomorrow, 9 am"], [at(1, 19), "Tomorrow, 7 pm"],
+  ];
+  return options.filter(([t]) => okTime(t)).slice(0, 4);
+}
+
+function startLabel() {
+  const at = Number($("schedule_at").value);
+  if (at) return `🕗 Book my call for ${istLabel(at)}`;
+  return currentMode === "interview" ? "🎤 Start my interview practice" : "📞 Call me now";
+}
+
+function setSchedule(at) {
+  $("schedule_at").value = at ? String(Math.round(at)) : "";
+  document.querySelectorAll("#slot-chips .slot").forEach((b) => {
+    const on = Number(b.dataset.at) === Math.round(at || 0);
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-checked", String(on));
+  });
+  $("start-btn").querySelector(".btn-label").textContent = startLabel();
+}
+
+function openSchedule(open) {
+  $("schedule-panel").hidden = !open;
+  $("schedule-toggle").hidden = open || !cfg?.scheduling_available;
+  $("schedule-toggle").setAttribute("aria-expanded", String(open));
+  if (!open) {
+    $("schedule-custom").value = "";
+    return setSchedule(0);
+  }
+  const slots = suggestedSlots();
+  $("slot-chips").replaceChildren(...slots.map(([t, text]) => Object.assign(document.createElement("button"), {
+    type: "button", className: "slot", textContent: text, role: "radio",
+    onclick: () => { $("schedule-custom").value = ""; setSchedule(t); },
+  })));
+  $("slot-chips").querySelectorAll(".slot").forEach((b, i) => { b.dataset.at = String(Math.round(slots[i][0])); });
+  const local = (ms) => new Date(ms - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  $("schedule-custom").min = local(Date.now() + 15 * 60000);
+  $("schedule-custom").max = local(Date.now() + 7 * 86400000);
+  if (slots.length) setSchedule(slots[0][0]);
+}
+
+$("schedule-toggle").addEventListener("click", () => openSchedule(true));
+$("schedule-clear").addEventListener("click", () => openSchedule(false));
+$("schedule-custom").addEventListener("change", () => {
+  const at = new Date($("schedule-custom").value).getTime() / 1000;
+  if (!at) return;
+  if (!okTime(at)) {
+    setSchedule(0);
+    return setStatus($("setup-status"), "Please pick a time between 8 am and 10 pm, at least 10 minutes from now and within 7 days.", true);
+  }
+  setStatus($("setup-status"), "");
+  setSchedule(at);
+});
+
+function showBooked(booking) {
+  const what = booking.mode === "interview" ? "interview practice" : "coaching call";
+  $("booked-text").textContent = `Ava will call you on ${booking.label} (IST) for your ${what}. `
+    + "We've emailed you a confirmation. Keep your phone close!";
+  setStatus($("booked-status"), "");
+  showPanel("booked");
+}
+
+$("booked-done").addEventListener("click", async () => {
+  session = await getSession();
+  renderSession();
+  openSchedule(false);
+  showPanel("form");
+  showScreen("input");
+});
+
+async function cancelBooking() {
+  const res = await fetch("/api/schedule/cancel", { method: "POST", credentials: "same-origin" });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't cancel. Please try again.");
+  session = await getSession();
+  renderSession();
+}
+
+$("booked-cancel").addEventListener("click", async () => {
+  try {
+    await cancelBooking();
+    openSchedule(false);
+    showPanel("form");
+    showScreen("input");
+    setStatus($("setup-status"), "Your booked call is cancelled.");
+  } catch (err) {
+    setStatus($("booked-status"), err.message, true);
+  }
+});
+
+function renderScheduledNote() {
+  const note = $("scheduled-note");
+  const s = session.scheduled;
+  note.hidden = !s;
+  if (!s) return;
+  const cancel = Object.assign(document.createElement("button"), {
+    type: "button", className: "btn btn-link inline-link", textContent: "Cancel",
+  });
+  cancel.addEventListener("click", async () => {
+    try { await cancelBooking(); setStatus($("setup-status"), "Your booked call is cancelled."); }
+    catch (err) { setStatus($("setup-status"), err.message, true); }
+  });
+  note.replaceChildren(`📅 Ava will call you on ${s.label} (IST). `, cancel);
 }
 
 // Returning users with a saved profile can leave phone, name and email blank:
@@ -110,7 +236,7 @@ function selectMode(mode) {
   // A job description names the role; ask for it only when there isn't one.
   $("iv-role-row").hidden = !interview || jdLength() >= minJd();
   $("call-title").textContent = interview ? "Almost ready for your interview practice" : "Where should Ava call you?";
-  $("start-btn").querySelector(".btn-label").textContent = interview ? "🎤 Start my interview practice" : "📞 Call me now";
+  $("start-btn").querySelector(".btn-label").textContent = startLabel();
   if (interview) {
     const last = session.last_interview || {};
     if (!$("iv_role").value && last.role) $("iv_role").value = last.role;
@@ -184,6 +310,7 @@ function renderSession() {
   $("heard-field").hidden = Boolean(session.has_profile);  // asked once, of new users
   renderOnFileNote();
   renderContact();
+  renderScheduledNote();
   if (!session.phone) { v.hidden = true; plan.hidden = true; return; }
   v.hidden = false;
   v.textContent = `✓ ${session.phone} is verified on this device${session.first_name ? ` · welcome back, ${session.first_name}` : ""}`;
@@ -319,6 +446,10 @@ async function requestCall() {
   if (res.status === 401 && data.needs_verification) return startOtp();
   if (res.status === 402 && data.payment_required) return startPayment(data.error);
   if (!res.ok) throw new Error(data.error || "Something went wrong. Please try again.");
+  if (data.scheduled) {
+    setStatus($("setup-status"), "");
+    return showBooked(data.scheduled);
+  }
   setStatus($("setup-status"), "");
   showPanel("none");
   $("setup").hidden = true;
@@ -466,5 +597,6 @@ document.querySelectorAll(".reveal").forEach((el, i) => {
     $("whatsapp-option").hidden = false;
     $("whatsapp").checked = true;
   }
+  $("schedule-toggle").hidden = !cfg.scheduling_available;  // shown only when booking is set up
   renderSession();
 })();

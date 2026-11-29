@@ -96,6 +96,16 @@ Settings are kept between deploys and changed with `gcloud run services update`:
   codes and the referring site, captured by `static/attribution.js` and stored at the
   first verification. Tag every link you post so the admin panel can tell channels apart.
 
+## Calls booked for later
+
+"Busy right now? Schedule the call for later" books Ava for a time 10 minutes to 7 days
+ahead, between 8 am and 10 pm IST. Each booking is a Cloud Tasks task (queue
+`scheduled-calls`) that POSTs `/internal/scheduled/<id>` at that time with the scheduler
+account's OIDC token; the same guardrails as an immediate call run then. A booking is
+claimed before the call, so a repeated delivery never rings twice; if it can't go ahead
+(no free calls, daily cap, more than 30 minutes late) the user is emailed instead.
+Booking is offered only when `TASKS_QUEUE` is set (setup: `deploy/setup-gcp.sh`).
+
 ## Spending guardrails
 
 - Global daily cap (`DAILY_SPEND_CAP_INR`, default ₹5,000 for the launch month, about 80 full calls): new calls are refused for the rest of the IST day, and the admin is emailed.

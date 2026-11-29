@@ -121,6 +121,9 @@ VOBIZ_RATE_PER_MIN_INR = float(env("VOBIZ_RATE_PER_MIN_INR", "0.45"))
 
 # ---------- scheduled jobs ----------
 SCHEDULER_SA = env("SCHEDULER_SA", f"career-coach-scheduler@{GCP_PROJECT}.iam.gserviceaccount.com")
+# Calls booked for later: a Cloud Tasks queue (agent/scheduling.py). Booking is off when unset.
+TASKS_QUEUE = env("TASKS_QUEUE")
+TASKS_LOCATION = env("TASKS_LOCATION", "asia-south1")
 QUALITY_MODEL = env("QUALITY_MODEL", "gemini-3.8-flash")
 
 

@@ -7,7 +7,9 @@ User API (the verified-phone cookie comes from OTP sign-in):
   POST /api/verify               exchange a Firebase ID token for the verified-phone cookie
   POST /api/logout
   POST /api/resume/parse         resume file → name, email and phone found in it (nothing stored)
-  POST /api/call                 form + resume → consent record → entitlement → Vobiz call
+  POST /api/call                 form + resume → consent record → entitlement → Vobiz call,
+                                 or with schedule_at: a booking for later (agent/scheduling.py)
+  POST /api/schedule/cancel      cancel this number's booked call
   GET  /api/call/{sid}           call status for the page to poll
   POST /api/pay/order            Razorpay order for a day pass
   POST /api/pay/verify           checkout result → signature check → day pass
@@ -19,6 +21,7 @@ Admin API (verified number listed in ADMIN_PHONES):
   GET  /api/admin/user/{phone}   one user; resume and transcripts only if they allowed team review
 Webhooks: POST /answer, /hangup (Vobiz) · POST /api/razorpay/webhook
 Scheduled (Cloud Scheduler, OIDC-authenticated): POST /internal/cron/{hourly,daily,weekly}
+Booked calls (Cloud Tasks, same OIDC identity): POST /internal/scheduled/{id}
 Other: GET /stream (media WebSocket) · GET /health
 """
 import asyncio
@@ -30,7 +33,7 @@ from datetime import datetime
 
 from aiohttp import web
 
-from agent import admin, attribution, auth, config, integrations, obs, otp, payments, quality, store, telephony, vobiz_api
+from agent import admin, attribution, auth, config, scheduling, integrations, obs, otp, payments, quality, store, telephony, vobiz_api
 from agent import whatsapp as wa
 from agent.pipeline import call_handler, check_balances
 from agent.resume import ResumeError, extract_contacts, extract_text, indian_mobile
@@ -146,6 +149,7 @@ async def public_config(request: web.Request) -> web.Response:
         "free_calls": config.FREE_CALLS, "free_calls_max": config.FREE_CALLS_MAX,
         "referral_bonus_calls": config.REFERRAL_BONUS_CALLS, "day_pass_rupees": config.DAY_PASS_PAISE // 100,
         "min_job_description_chars": config.MIN_JOB_DESCRIPTION_CHARS,
+        "scheduling_available": scheduling.enabled(),
         "day_pass_calls": config.DAY_PASS_CALLS, "day_pass_hours": config.DAY_PASS_HOURS,
         "whatsapp_available": bool(wa.enabled()), "consent_version": config.CONSENT_VERSION})
 
@@ -162,6 +166,7 @@ async def session(request: web.Request) -> web.Response:
         "referral_link": f"{config.SITE_URL or _base_url(request)}/?ref={code}",
         "referral_bonus": await asyncio.to_thread(store.referral_bonus, phone),
         "last_interview": {k: v for k, v in (profile.get("last_interview") or {}).items() if k != "job_description"},
+        "scheduled": ({**s, "label": scheduling.label(s["at"])} if (s := scheduling.active(profile)) else None),
         "allow_review": bool(profile.get("allow_review")), "has_profile": bool(profile.get("resume")),
         "first_name": profile.get("name", "").split(" ")[0],
         "has_name": bool(profile.get("name")), "email_hint": _mask_email(profile.get("email", "")),
@@ -284,6 +289,50 @@ async def parse_resume(request: web.Request) -> web.Response:
     return web.json_response({**found, "phone": found["phone"][2:]})  # 10 digits, as typed on the form
 
 
+class CallRefused(Exception):
+    """A call that can't be placed: message for the user, HTTP status, extra JSON."""
+
+    def __init__(self, message: str, status: int, **extra):
+        super().__init__(message)
+        self.status, self.extra = status, extra
+
+
+NO_BACKGROUND = "(No resume or profile shared. Ask general questions for the role.)"
+
+
+def _place_call(phone: str, profile: dict, call_background: str, mode: str, interview: dict,
+                job_description: str, base: str) -> dict:
+    """Guardrails, then the outbound call. Blocking. Raises CallRefused.
+    Used for calls placed now and for calls booked for later."""
+    spent = store.spend_today()
+    if spent >= config.DAILY_SPEND_CAP_INR:
+        obs.log("spend_cap_refused", "call refused: daily spend cap reached", severity="WARNING", spent_inr=spent)
+        raise CallRefused("Ava is fully booked for today. Please try again tomorrow.", 503)
+    kind = store.entitlement(phone, profile)
+    if kind == "payment_required":
+        raise CallRefused(PAYMENT_REQUIRED, 402, payment_required=True)
+    try:
+        store.check_and_record_call(phone)
+    except store.RateLimited as e:
+        raise CallRefused(str(e), 429)
+    rec = store.create({**profile, "resume": call_background}, kind, mode, interview, job_description)
+    try:
+        vobiz_api.place_call(phone, f"{base}/answer?sid={rec['sid']}&token={rec['token']}",
+                             f"{base}/hangup?sid={rec['sid']}")
+    except vobiz_api.CallError as e:
+        store.update(rec["sid"], status="failed", resume="", token="")
+        obs.log("call_place_failed", str(e), severity="ERROR", call_id=rec["sid"])
+        raise CallRefused(str(e), 502)
+    obs.log("call_placed", "outbound call placed", call_id=rec["sid"], phone_last4=phone[-4:],
+            mode=mode, source=(profile.get("source") or {}).get("source", ""), entitlement=kind,
+            resume_chars=len(call_background), previous_calls=len(profile.get("calls", [])))
+    return rec
+
+
+PAYMENT_REQUIRED = (f"You've used your free calls. Invite a friend to earn another one, or get a day "
+                    f"pass: ₹{config.DAY_PASS_PAISE // 100} for up to {config.DAY_PASS_CALLS} calls.")
+
+
 async def request_call(request: web.Request) -> web.Response:
     try:
         form = await request.post()
@@ -336,7 +385,7 @@ async def request_call(request: web.Request) -> web.Response:
             return _error("Please upload your resume, or tell us a little about yourself: "
                           "your current role and the role you're aiming for.")
         # Interview practice works from the role alone; the background only sharpens it.
-        call_background = "(No resume or profile shared. Ask general questions for the role.)"
+        call_background = NO_BACKGROUND
     if not name:
         return _error("Please enter your name.")
     if not EMAIL_RE.match(email):
@@ -349,20 +398,20 @@ async def request_call(request: web.Request) -> web.Response:
     if source["ref"]:
         await asyncio.to_thread(store.record_referral, phone, source["ref"])
 
-    # Spend guardrail first: it protects every account.
-    spent = await asyncio.to_thread(store.spend_today)
-    if spent >= config.DAILY_SPEND_CAP_INR:
-        obs.log("spend_cap_refused", "call refused: daily spend cap reached", severity="WARNING", spent_inr=spent)
-        return _error("Ava is fully booked for today. Please try again tomorrow.", 503)
-    kind = await asyncio.to_thread(store.entitlement, phone, profile)
-    if kind == "payment_required":
-        return _error(f"You've used your free calls. Invite a friend to earn another one, or get a day "
-                      f"pass: ₹{config.DAY_PASS_PAISE // 100} for up to {config.DAY_PASS_CALLS} calls.",
-                      402, payment_required=True)
-    try:
-        await asyncio.to_thread(store.check_and_record_call, phone)
-    except store.RateLimited as e:
-        return _error(str(e), 429)
+    # A call booked for later: check the time now, and that a free call or pass is
+    # there (so they can pay first); the other guardrails run when it is placed.
+    schedule_at = 0.0
+    if str(form.get("schedule_at", "")).strip():
+        if not scheduling.enabled():
+            return _error("Booking a call for later isn't available right now. Please choose 'Call me now'.", 503)
+        try:
+            schedule_at = float(form.get("schedule_at"))
+        except ValueError:
+            return _error("Please pick a time for your call.")
+        if (problem := scheduling.problem(schedule_at)):
+            return _error(problem)
+        if await asyncio.to_thread(store.entitlement, phone, profile) == "payment_required":
+            return _error(PAYMENT_REQUIRED, 402, payment_required=True)
 
     whatsapp = form.get("whatsapp") == "yes" and bool(wa.enabled())  # off unless Twilio is fully set up
     allow_review = form.get("allow_review") == "yes"  # optional: lets the team read resume and transcripts
@@ -380,22 +429,95 @@ async def request_call(request: web.Request) -> web.Response:
     if interview:
         profile["last_interview"] = interview
     await asyncio.to_thread(store.save_profile, profile)
-    rec = await asyncio.to_thread(store.create, {**profile, "resume": call_background}, kind, mode, interview,
-                                  _job_description(form))
-    base = _base_url(request)
+
+    if schedule_at:
+        try:
+            booking = await asyncio.to_thread(scheduling.book, phone, schedule_at, mode, interview,
+                                              _job_description(form), call_background == NO_BACKGROUND)
+        except Exception as e:
+            obs.log("schedule_failed", repr(e), severity="ERROR", phone_last4=phone[-4:])
+            return _error("We couldn't book that time just now. Please try again, or choose 'Call me now'.", 502)
+        obs.log("call_scheduled", "call booked for later", booking=booking["id"], phone_last4=phone[-4:],
+                mode=mode, minutes_ahead=round((schedule_at - time.time()) / 60))
+        asyncio.get_running_loop().run_in_executor(None, _booking_email, name, email, schedule_at, mode)
+        return web.json_response({"scheduled": {"at": schedule_at, "label": scheduling.label(schedule_at),
+                                                "mode": mode}})
+
     try:
-        await asyncio.to_thread(
-            vobiz_api.place_call, phone,
-            f"{base}/answer?sid={rec['sid']}&token={rec['token']}",
-            f"{base}/hangup?sid={rec['sid']}")
-    except vobiz_api.CallError as e:
-        await asyncio.to_thread(store.update, rec["sid"], status="failed", resume="", token="")
-        obs.log("call_place_failed", str(e), severity="ERROR", call_id=rec["sid"])
-        return _error(str(e), 502)
-    obs.log("call_placed", "outbound call placed", call_id=rec["sid"], phone_last4=phone[-4:],
-            mode=mode, source=profile["source"].get("source", ""), entitlement=kind,
-            resume_chars=len(resume), previous_calls=len(profile.get("calls", [])))
+        rec = await asyncio.to_thread(_place_call, phone, profile, call_background, mode, interview,
+                                      _job_description(form), _base_url(request))
+    except CallRefused as e:
+        return _error(str(e), e.status, **e.extra)
     return web.json_response({"sid": rec["sid"], "mode": mode})
+
+
+def _booking_email(name: str, email: str, at: float, mode: str) -> None:
+    what = "interview practice" if mode == "interview" else "coaching call"
+    body = "\n".join([
+        f"Hi {name.split(' ')[0] or 'there'},", "",
+        f"You're booked. Ava will call you on {scheduling.label(at)} (IST) for your {what}.",
+        "The call comes from +91 80654 81243 and takes about 10 minutes. Keep your phone close!", "",
+        f"To change or cancel, open {config.SITE_URL}/#start on the phone or computer you booked from.", "",
+        "See you then,", "Ava"])
+    try:
+        integrations.send_email(email, f"Ava will call you on {scheduling.label(at)}", body)
+    except Exception as e:
+        obs.log("booking_email_failed", repr(e), severity="WARNING")
+
+
+def _booking_problem_email(rec: dict, profile: dict, reason: str) -> None:
+    """A booked call that couldn't be placed: say why, and how to book again."""
+    if not profile.get("email"):
+        return
+    body = "\n".join([
+        f"Hi {(profile.get('name') or 'there').split(' ')[0]},", "",
+        f"We're sorry: Ava couldn't make the call you booked for {scheduling.label(rec['at'])}.", reason, "",
+        f"You can book another time or call now: {config.SITE_URL}/#start", "", "Ava"])
+    try:
+        integrations.send_email(profile["email"], "Your call with Ava didn't go ahead", body)
+    except Exception as e:
+        obs.log("booking_email_failed", repr(e), severity="WARNING")
+
+
+async def cancel_schedule(request: web.Request) -> web.Response:
+    phone = auth.verified_phone(request)
+    if not phone:
+        return _error("Please verify your number first.", 401, needs_verification=True)
+    cancelled = await asyncio.to_thread(scheduling.cancel, phone)
+    return web.json_response({"cancelled": cancelled})
+
+
+def _run_booking(booking_id: str, base: str) -> dict:
+    """Place a booked call when its task fires. Blocking. Always ends the task
+    (a retried delivery must never ring twice), so problems are emailed instead."""
+    rec, skipped = scheduling.claim(booking_id)
+    if skipped:
+        if skipped == "too late" and rec:
+            _booking_problem_email(rec, store.load_profile(rec["phone"]),
+                                   "It was more than 30 minutes past the time, so we didn't call unexpectedly.")
+        return {"placed": False, "reason": skipped}
+    profile = store.load_profile(rec["phone"])
+    if not profile:
+        scheduling.finish(rec, "failed")
+        return {"placed": False, "reason": "no profile"}
+    background = NO_BACKGROUND if rec.get("no_background") else profile.get("resume", "")
+    try:
+        call = _place_call(rec["phone"], profile, background, rec["mode"], rec.get("interview") or {},
+                           rec.get("job_description", ""), base)
+    except CallRefused as e:
+        scheduling.finish(rec, "failed")
+        _booking_problem_email(rec, profile, str(e))
+        return {"placed": False, "reason": str(e)}
+    scheduling.finish(rec, "called")
+    return {"placed": True, "sid": call["sid"]}
+
+
+async def run_booking(request: web.Request) -> web.Response:
+    if not _scheduler_ok(request):
+        return web.Response(status=403)
+    result = await asyncio.to_thread(_run_booking, request.match_info["id"], _base_url(request))
+    obs.log("schedule_fired", "booked call due", booking=request.match_info["id"], **result)
+    return web.json_response(result)
 
 
 async def call_status(request: web.Request) -> web.Response:
@@ -724,6 +846,8 @@ def make_app() -> web.Application:
     app.router.add_post("/api/logout", logout)
     app.router.add_post("/api/resume/parse", parse_resume)
     app.router.add_post("/api/call", request_call)
+    app.router.add_post("/api/schedule/cancel", cancel_schedule)
+    app.router.add_post("/internal/scheduled/{id}", run_booking)
     app.router.add_get("/api/call/{sid}", call_status)
     app.router.add_post("/api/pay/order", pay_order)
     app.router.add_post("/api/pay/verify", pay_verify)
