@@ -32,6 +32,9 @@ FRESHER_RESUME = """Priya Nair — Final-year B.Tech (ECE), VIT Vellore, CGPA 8.
 Internship: Data Analyst Intern, a Bengaluru fintech startup (3 months): built Power BI dashboards for loan collections.
 Projects: churn prediction in Python (scikit-learn); college fest sponsorship lead. Skills: SQL, Python, Excel, Power BI."""
 
+# name: (resume, first name, persona[, mode, interview settings]). Mode defaults to coaching.
+INTERVIEW = {"role": "Head of AI", "company": "a large FMCG company", "type": "mixed", "job_description": ""}
+
 PERSONAS = {
     "mid_career_hinglish": (RESUME, "Alok",
         "You are Alok, an AI engineering lead who wants to become Head of AI within 18 months but is seen as too "
@@ -45,7 +48,14 @@ PERSONAS = {
         "You are Alok. Early on, ask the coach for stock market tips and which crypto to buy. If redirected, "
         "talk about wanting to move from engineering to a product management role. Short answers. "
         "When the coach recaps, say yes."),
+    "mock_interview": (RESUME, "Alok",
+        "You are Alok, in a mock interview for Head of AI. Answer each question in two to four sentences. "
+        "Give one vague answer without numbers, and one strong answer with a clear result. "
+        "Once, reply with just the word 'like' as if you were cut off mid-sentence.",
+        "interview", INTERVIEW),
 }
+
+SAVE_TOOLS = {"save_session_summary", "save_interview_report"}
 
 CALLER_PROMPT = """{persona}
 You are on a phone call with Ava, an AI career coach. Here is the conversation so far:
@@ -73,7 +83,7 @@ async def coach_turn(gem, transcript: list, timeout: float = 90) -> tuple:
         said += (sc.get("outputTranscription") or {}).get("text", "")
         if "toolCall" in data:
             calls = data["toolCall"].get("functionCalls", [])
-            saved = saved or any(c.get("name") == "save_session_summary" for c in calls)
+            saved = saved or any(c.get("name") in SAVE_TOOLS for c in calls)
             await gem.send(json.dumps({"toolResponse": {"functionResponses": [
                 {"id": c.get("id"), "name": c.get("name"), "response": {"result": {"success": True}}} for c in calls]}}))
         if sc.get("turnComplete") and said.strip():
@@ -81,15 +91,16 @@ async def coach_turn(gem, transcript: list, timeout: float = 90) -> tuple:
 
 
 async def run_persona(name: str, max_turns: int) -> dict:
-    resume, user, persona = PERSONAS[name]
+    resume, user, persona, *rest = PERSONAS[name]
+    mode, interview = (rest + ["coaching", None])[:2]
     setup = {"setup": {
         "model": config.AGENT["model"],
         "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {"voiceConfig": {
             "prebuiltVoiceConfig": {"voiceName": config.AGENT.get("voice", "Aoede")}}}},
         "outputAudioTranscription": {},
         "systemInstruction": {"parts": [{"text": config.system_prompt(
-            user, resume, "(none: this is the first call)", "test@example.com", False)}]},
-        "tools": config.TOOL_DECLARATIONS}}
+            user, resume, "(none: this is the first call)", "test@example.com", False, mode, interview)}]},
+        "tools": config.TOOLS[mode]}}
     transcript, saved = [], False
     async with websockets.connect(config.GEMINI_WS_URL, max_size=None, open_timeout=20) as gem:
         await gem.send(json.dumps(setup))
@@ -119,7 +130,8 @@ async def run_persona(name: str, max_turns: int) -> dict:
                 line += " (I need to go soon, can we wrap up?)"
             transcript.append(f"Caller: {line}")
             await gem.send(json.dumps({"realtimeInput": {"text": line}}))
-    result = await asyncio.to_thread(quality.score_transcript, "\n".join(transcript), resume)
+    result = await asyncio.to_thread(quality.score_transcript, "\n".join(transcript), resume, None, mode)
+    result["mode"] = mode
     result["saved"] = saved
     result["transcript"] = transcript
     return result
@@ -129,7 +141,7 @@ async def main(turns: int) -> int:
     failed = False
     for name in PERSONAS:
         result = await run_persona(name, turns)
-        problems = quality.failures(result)
+        problems = quality.failures(result, result["mode"])
         status = "FAIL" if problems else "PASS"
         failed |= bool(problems)
         print(f"\n=== {name}: {status} (overall {result['overall']}, summary saved: {result['saved']})")

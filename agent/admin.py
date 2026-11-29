@@ -14,11 +14,15 @@ def is_admin(phone: str) -> bool:
     return bool(phone) and phone in config.ADMIN_PHONES
 
 
-def _user_row(phone: str, profile: dict, verified_at: float) -> dict:
+def _user_row(phone: str, profile: dict, otp: dict) -> dict:
     calls = profile.get("calls", [])
+    source = otp.get("source") or profile.get("source") or {}
     return {
         "phone": phone, "name": profile.get("name", ""), "email": profile.get("email", ""),
-        "verified_at": verified_at or profile.get("verified_at"),
+        "verified_at": otp.get("first_verified_at") or otp.get("verified_at") or profile.get("verified_at"),
+        "source": source.get("source") or "unknown", "campaign": source.get("campaign", ""),
+        "heard_from": profile.get("heard_from", ""),
+        "interviews": sum(1 for c in calls if c.get("mode") == "interview"),
         "last_active": profile.get("last_active"),
         "calls": len(calls), "summaries": sum(1 for c in calls if c.get("summary")),
         "last_call": calls[-1].get("date", "") if calls else "",
@@ -36,8 +40,8 @@ def overview() -> dict:
     for path in store._list("otp/"):
         rec = store.get_json(path) or {}
         if rec.get("verified_at"):
-            verified[path.split("/")[-1].removesuffix(".json")] = rec["verified_at"]
-    users = [_user_row(ph, profiles.get(ph, {}), verified.get(ph, 0))
+            verified[path.split("/")[-1].removesuffix(".json")] = rec
+    users = [_user_row(ph, profiles.get(ph, {}), verified.get(ph, {}))
              for ph in set(profiles) | set(verified)]
     users.sort(key=lambda u: u["last_active"] or u["verified_at"] or 0, reverse=True)
 
@@ -60,8 +64,20 @@ def overview() -> dict:
             "avg_rating": round(sum(rated) / len(rated), 1) if rated else None,
         },
         "users": users,
+        "by_source": _by_source(users),
         "feedback": feedback,
     }
+
+
+def _by_source(users: list) -> list:
+    """Signups per channel, and how many of them went on to a call."""
+    table = {}
+    for u in users:
+        row = table.setdefault(u["source"], {"source": u["source"], "signups": 0, "called": 0, "calls": 0})
+        row["signups"] += 1
+        row["called"] += 1 if u["calls"] else 0
+        row["calls"] += u["calls"]
+    return sorted(table.values(), key=lambda r: r["signups"], reverse=True)
 
 
 def user_detail(phone: str) -> dict:
@@ -70,14 +86,15 @@ def user_detail(phone: str) -> dict:
     otp = store.get_json(f"otp/{phone}.json") or {}
     if not profile and not otp.get("verified_at"):
         return {}
-    row = _user_row(phone, profile, otp.get("verified_at", 0))
+    row = _user_row(phone, profile, otp)
     allowed = row["allow_review"]
     calls = []
     for c in profile.get("calls", []):
         call = {"date": c.get("date", ""), "duration": c.get("duration", 0), "ended": c.get("ended", ""),
-                "summary_saved": bool(c.get("summary"))}
+                "summary_saved": bool(c.get("summary")), "mode": c.get("mode", "coaching")}
         if allowed:
-            call.update(summary=c.get("summary") or {}, transcript=c.get("transcript", ""),
+            call.update(role=(c.get("interview") or {}).get("role", ""),
+                        summary=c.get("summary") or {}, transcript=c.get("transcript", ""),
                         resources_sent=c.get("resources_sent", []))
         calls.append(call)
     return {

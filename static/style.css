@@ -334,7 +334,7 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
 .admin-page { padding-top: 32px; }
 .admin-login { display: grid; gap: 14px; max-width: 520px; margin-inline: auto; }
 .nav a.active { color: var(--brand); font-weight: 700; }
-.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 28px; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 28px; }
 .stat { display: grid; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
 .stat-label { font-size: 13px; color: var(--muted); font-weight: 600; }
 .stat-value { font: 800 28px/1.1 var(--display); }
@@ -372,3 +372,19 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
   .feedback-fab { right: 12px; bottom: 12px; padding: 10px 14px; }
   .summary-dl { grid-template-columns: 1fr; }
 }
+
+/* ---------- mock interview fields ---------- */
+.interview-fields { display: grid; gap: 14px; padding: 16px; border: 1px solid #c7d2fe; border-radius: 14px; background: #f8faff; animation: fade .2s ease; }
+.jd summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--ink-2); }
+.jd textarea { margin-top: 10px; }
+
+/* ---------- referrals ---------- */
+.ref-banner { margin: 14px 0 0; }
+.share-card { margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; box-shadow: var(--shadow-sm); display: grid; gap: 8px; text-align: left; }
+.share-title { margin: 0; font-weight: 700; }
+.share-text { margin: 0; font-size: 14px; color: var(--ink-2); }
+.share-row { display: flex; gap: 8px; align-items: center; }
+.share-row input { flex: 1; min-width: 0; padding: 9px 12px; font-size: 14px; background: var(--tint); }
+.share-row .btn { flex: none; }
+.admin-table.static tbody tr { cursor: default; }
+.q-list { margin: 0; padding-left: 18px; display: grid; gap: 8px; }

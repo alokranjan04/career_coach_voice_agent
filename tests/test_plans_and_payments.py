@@ -27,13 +27,15 @@ def _sig(secret: str, msg: bytes) -> str:
     return hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
 
 
-def test_three_free_calls_then_payment_required(world, monkeypatch):
+def _use_free_calls(world, monkeypatch, n: int):
+    """Place and connect n calls, then try one more: returns (status, body) of that one."""
     async def go():
         async with FakeGemini(drop=True) as url:
             monkeypatch.setattr(config, "GEMINI_WS_URL", url)
             c = await _client(verified_cookie(PHONE))
             try:
-                for i in range(3):
+                for i in range(n):
+                    monkeypatch.setattr(store, "check_and_record_call", lambda phone: None)  # no cooldown here
                     r = await c.post("/api/call", data=form())
                     assert r.status == 200, await r.text()
                     await run_phone_leg(c, world.placed[-1][1], call_uuid=f"u{i}", seconds=1.5)
@@ -41,9 +43,22 @@ def test_three_free_calls_then_payment_required(world, monkeypatch):
                 return r.status, await r.json()
             finally:
                 await c.close()
-    status, body = run(go())
-    assert status == 402 and body["payment_required"]
-    assert store.free_calls_used(PHONE) == 3
+    return run(go())
+
+
+def test_new_user_gets_one_free_call_then_payment_required(world, monkeypatch):
+    status, body = _use_free_calls(world, monkeypatch, config.FREE_CALLS)
+    assert config.FREE_CALLS == 1
+    assert status == 402 and body["payment_required"] and "Invite a friend" in body["error"]
+    assert store.free_calls_used(PHONE) == 1 and store.free_calls_left(PHONE) == 0
+
+
+def test_users_from_the_three_free_calls_offer_keep_them(world, monkeypatch):
+    # A usage record without "plan" was written when everyone got three free calls.
+    store.put_json(f"usage/{store.phone_hash(PHONE)}.json", {"free_calls_used": 1})
+    assert store.free_calls_left(PHONE) == 2
+    status, _ = _use_free_calls(world, monkeypatch, 2)
+    assert status == 402 and store.free_calls_used(PHONE) == 3
 
 
 def test_unanswered_call_does_not_use_a_free_call(world):
@@ -105,6 +120,7 @@ def test_webhook_grants_pass_once(world):
 
 
 def test_returning_caller_needs_only_number(world, monkeypatch):
+    monkeypatch.setattr(config, "FREE_CALLS", 3)  # this test is about memory, not plans
     fake = FakeGemini()
 
     async def go():

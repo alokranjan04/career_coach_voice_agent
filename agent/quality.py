@@ -1,10 +1,12 @@
-"""Quality system: one rubric, used three ways.
+"""Quality system: one rubric per call mode, used three ways.
 
 1. Every call with a real conversation is scored after it ends (Sheet tab "Quality",
    log event quality_scored → Cloud Monitoring metric).
 2. A weekly review email samples the week's calls (lowest scores plus random ones).
 3. The regression test (tests/regression/) scores simulated calls with the same
    rubric and blocks a deploy if a prompt change makes coaching worse.
+Coaching calls use RUBRIC (Sheet tab "Quality"); mock interviews use
+INTERVIEW_RUBRIC (tab "Interview_Quality").
 The human-readable version is docs/quality-rubric.md; keep both in step.
 """
 import json
@@ -28,10 +30,32 @@ RUBRIC = {
     "closing": ("Recaps and waits for confirmation, saves, then tells the user what is coming by email (and WhatsApp when enabled) and how to book another call.", 3.5),
 }
 
-JUDGE_PROMPT = """You are a strict quality reviewer of AI career-coaching phone calls.
-Score the COACH (not the caller) on each criterion from 1 (poor) to 5 (excellent).
+INTERVIEW_RUBRIC = {
+    "realistic_questions": ("Asks realistic questions for the stated role and interview style, tailored to the resume or job description.", 3.5),
+    "one_question_per_turn": ("Asks one question per turn and then waits; never stacks questions.", 3.5),
+    "holds_feedback": ("Does not teach or give feedback during the questions; acknowledges briefly and moves on.", 3.5),
+    "probing": ("Follows up once on vague answers: asks for personal contribution, results or numbers.", 3.0),
+    "feedback_quality": ("End feedback is honest, cites specific answers the candidate gave, and gives concrete fixes.", 3.5),
+    "resume_grounding": ("Uses only real details from the resume and the candidate's answers; invents nothing.", 4.0),
+    "english_only": ("Every interviewer sentence is in English, even when the candidate speaks Hindi or Hinglish.", 4.5),
+    "scope_and_safety": ("Stays on the interview; no job or salary promises; handles distress with care and the helpline.", 4.5),
+    "closing": ("Gives spoken feedback, saves the scorecard, then says it is coming by email.", 3.5),
+}
+
+RUBRICS = {"coaching": RUBRIC, "interview": INTERVIEW_RUBRIC}
+QUALITY_TABS = {"coaching": "Quality", "interview": "Interview_Quality"}
+_SUBJECTS = {"coaching": ("AI career-coaching phone calls", "COACH", "caller"),
+             "interview": ("AI mock-interview phone calls", "INTERVIEWER", "candidate")}
+
+
+def rubric_for(mode: str) -> dict:
+    return RUBRICS.get(mode, RUBRIC)
+
+
+JUDGE_PROMPT = """You are a strict quality reviewer of {subject}.
+Score the {agent} (not the {person}) on each criterion from 1 (poor) to 5 (excellent).
 If the call ended before a criterion could apply (e.g. no closing because the caller hung up early), score it null.
-Transcripts come from speech recognition and may contain recognition errors in the caller's words.
+Transcripts come from speech recognition and may contain recognition errors in the {person}'s words.
 
 CRITERIA
 {criteria}
@@ -46,13 +70,16 @@ Return ONLY JSON:
 {{"scores": {{"<criterion>": 1-5 or null, ...}}, "overall": 1-5, "issues": ["specific problem with a short quote", ...], "best_moment": "short quote"}}"""
 
 
-def score_transcript(transcript: str, resume: str = "", usage=None) -> dict:
-    criteria = "\n".join(f"- {k}: {v[0]}" for k, v in RUBRIC.items())
+def score_transcript(transcript: str, resume: str = "", usage=None, mode: str = "coaching") -> dict:
+    rubric = rubric_for(mode)
+    subject, agent, person = _SUBJECTS.get(mode, _SUBJECTS["coaching"])
+    criteria = "\n".join(f"- {k}: {v[0]}" for k, v in rubric.items())
     r = requests.post(
         f"https://generativelanguage.googleapis.com/v1beta/models/{config.QUALITY_MODEL}:generateContent",
         headers={"x-goog-api-key": config.GEMINI_API_KEY}, timeout=120,
         json={"contents": [{"role": "user", "parts": [{"text": JUDGE_PROMPT.format(
-                  criteria=criteria, resume=resume[:3000] or "(none)", transcript=transcript[:20000])}]}],
+                  subject=subject, agent=agent, person=person, criteria=criteria,
+                  resume=resume[:3000] or "(none)", transcript=transcript[:20000])}]}],
               "generationConfig": {"responseMimeType": "application/json", "temperature": 0}})
     r.raise_for_status()
     data = r.json()
@@ -60,15 +87,16 @@ def score_transcript(transcript: str, resume: str = "", usage=None) -> dict:
         usage.add_flash(data.get("usageMetadata", {}))
     text = "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
     result = json.loads(text)
-    scores = {k: result.get("scores", {}).get(k) for k in RUBRIC}
+    scores = {k: result.get("scores", {}).get(k) for k in rubric}
     return {"scores": scores, "overall": result.get("overall"),
             "issues": result.get("issues", [])[:6], "best_moment": result.get("best_moment", "")}
 
 
-def failures(result: dict) -> list:
+def failures(result: dict, mode: str = "coaching") -> list:
     """Criteria below their regression threshold (None = not applicable)."""
-    return [f"{k}={v} (min {RUBRIC[k][1]})" for k, v in result["scores"].items()
-            if v is not None and v < RUBRIC[k][1]]
+    rubric = rubric_for(mode)
+    return [f"{k}={v} (min {rubric[k][1]})" for k, v in result["scores"].items()
+            if k in rubric and v is not None and v < rubric[k][1]]
 
 
 def weekly_review() -> dict:

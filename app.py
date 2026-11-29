@@ -30,7 +30,7 @@ from datetime import datetime
 
 from aiohttp import web
 
-from agent import admin, auth, config, integrations, obs, otp, payments, quality, store, telephony, vobiz_api
+from agent import admin, attribution, auth, config, integrations, obs, otp, payments, quality, store, telephony, vobiz_api
 from agent import whatsapp as wa
 from agent.pipeline import call_handler, check_balances
 from agent.resume import ResumeError, extract_contacts, extract_text, indian_mobile
@@ -73,6 +73,31 @@ DETAIL_FIELDS = {
 }
 
 
+def _own_host(request: web.Request) -> str:
+    return (request.headers.get("X-Forwarded-Host") or request.host or "").split(",")[0].strip()
+
+
+def _attribution(raw, request: web.Request) -> dict:
+    """First-touch source data sent by the browser (a dict, or JSON text from a form)."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw[:2000])
+        except ValueError:
+            raw = {}
+    return attribution.normalize(raw, _own_host(request))
+
+
+def _interview_fields(form) -> tuple:
+    """(interview dict, error message) for a mock-interview request."""
+    role = re.sub(r"\s+", " ", _clean_text(form.get("iv_role"), 100))
+    if len(role) < 2:
+        return {}, "Please tell us the role you're interviewing for."
+    kind = str(form.get("iv_type", "mixed"))
+    return {"role": role, "company": re.sub(r"\s+", " ", _clean_text(form.get("iv_company"), 100)),
+            "type": kind if kind in config.INTERVIEW_TYPES else "mixed",
+            "job_description": _clean_text(form.get("iv_jd"), 4000)}, ""
+
+
 def _clean_text(value, limit: int) -> str:
     return re.sub(r"[\x00-\x08\x0b-\x1f<>{}]", "", str(value or "")).strip()[:limit]
 
@@ -111,7 +136,8 @@ async def public_config(request: web.Request) -> web.Response:
         "firebase": {"apiKey": config.FIREBASE_WEB_API_KEY,
                      "authDomain": f"{config.GCP_PROJECT}.firebaseapp.com", "projectId": config.GCP_PROJECT},
         "razorpay_key_id": config.RAZORPAY_KEY_ID,
-        "free_calls": config.FREE_CALLS, "day_pass_rupees": config.DAY_PASS_PAISE // 100,
+        "free_calls": config.FREE_CALLS, "free_calls_max": config.FREE_CALLS_MAX,
+        "referral_bonus_calls": config.REFERRAL_BONUS_CALLS, "day_pass_rupees": config.DAY_PASS_PAISE // 100,
         "day_pass_calls": config.DAY_PASS_CALLS, "day_pass_hours": config.DAY_PASS_HOURS,
         "whatsapp_available": bool(wa.enabled()), "consent_version": config.CONSENT_VERSION})
 
@@ -122,14 +148,18 @@ async def session(request: web.Request) -> web.Response:
         return web.json_response({"phone": ""})
     profile = await asyncio.to_thread(store.load_profile, phone)
     p = store.active_pass(profile)
+    code = await asyncio.to_thread(store.ensure_referral_code, phone)
     return web.json_response({
         "phone": "+" + phone, "is_admin": admin.is_admin(phone),
+        "referral_link": f"{config.SITE_URL or _base_url(request)}/?ref={code}",
+        "referral_bonus": await asyncio.to_thread(store.referral_bonus, phone),
+        "last_interview": {k: v for k, v in (profile.get("last_interview") or {}).items() if k != "job_description"},
         "allow_review": bool(profile.get("allow_review")), "has_profile": bool(profile.get("resume")),
         "first_name": profile.get("name", "").split(" ")[0],
         "has_name": bool(profile.get("name")), "email_hint": _mask_email(profile.get("email", "")),
         "resume_name": profile.get("resume_filename", "") if profile.get("resume_doc") else "",
         "resume_uploaded_at": profile.get("resume_uploaded_at") if profile.get("resume_doc") else None,
-        "free_calls_left": max(0, config.FREE_CALLS - await asyncio.to_thread(store.free_calls_used, phone)),
+        "free_calls_left": await asyncio.to_thread(store.free_calls_left, phone),
         "pass_calls_left": (config.DAY_PASS_CALLS - p.get("calls_used", 0)) if p else 0,
         "pass_expires_at": p.get("expires_at") if p else None})
 
@@ -185,8 +215,9 @@ async def otp_verify(request: web.Request) -> web.Response:
     phone = _indian_mobile(str(body.get("phone", "")))
     if not phone:
         return _error("Please enter a valid 10-digit Indian mobile number.")
+    source = _attribution(body.get("attribution"), request)
     try:
-        await asyncio.to_thread(otp.verify, phone, str(body.get("code", "")))
+        first = await asyncio.to_thread(otp.verify, phone, str(body.get("code", "")), source)
     except otp.OtpError as e:
         obs.log("otp_failed", str(e), severity="WARNING", phone_last4=phone[-4:])
         return _error(str(e), e.status)
@@ -194,7 +225,9 @@ async def otp_verify(request: web.Request) -> web.Response:
     if profile:
         profile["verified_at"] = profile.get("verified_at") or time.time()
         await asyncio.to_thread(store.save_profile, profile)
-    obs.log("otp_verified", "phone verified by voice OTP", phone_last4=phone[-4:])
+    referred = bool(source["ref"]) and await asyncio.to_thread(store.record_referral, phone, source["ref"])
+    obs.log("otp_verified", "phone verified by voice OTP", phone_last4=phone[-4:], new_signup=first,
+            source=source["source"], campaign=source["campaign"], referred=referred)
     resp = web.json_response({"phone": "+" + phone})
     auth.set_cookie(resp, phone)
     return resp
@@ -262,6 +295,12 @@ async def request_call(request: web.Request) -> web.Response:
         return _error("Please verify your number with the OTP first.", 401, needs_verification=True)
     if form.get("consent") != "yes":
         return _error("Please tick the consent box.")
+    mode = str(form.get("mode") or config.DEFAULT_MODE)
+    if mode not in config.MODES:
+        return _error("Please choose a coaching call or a mock interview.")
+    interview, problem = _interview_fields(form) if mode == "interview" else ({}, "")
+    if problem:
+        return _error(problem)
 
     # Returning users only give their number: everything else falls back to the
     # latest resume, then their saved profile. The call only goes to the verified number.
@@ -283,13 +322,24 @@ async def request_call(request: web.Request) -> web.Response:
     if typed:
         details = typed
     resume = _background(doc, details, uploaded_at)
+    call_background = resume  # what Ava gets on this call; only real background is saved
     if len(resume.strip()) < 40:
-        return _error("Please upload your resume, or tell us a little about yourself: "
-                      "your current role and the role you're aiming for.")
+        if mode == "coaching":
+            return _error("Please upload your resume, or tell us a little about yourself: "
+                          "your current role and the role you're aiming for.")
+        # A mock interview works from the role alone; the background only sharpens it.
+        call_background = "(No resume or profile shared. Ask general questions for the role.)"
     if not name:
         return _error("Please enter your name.")
     if not EMAIL_RE.match(email):
         return _error("Please enter a valid email address.")
+
+    # Where this user came from (first touch only) and who referred them, recorded
+    # before their first call so the referrer can be credited after it.
+    source = _attribution(form.get("attribution"), request)
+    heard = attribution.heard_from(form.get("heard_from"))
+    if source["ref"]:
+        await asyncio.to_thread(store.record_referral, phone, source["ref"])
 
     # Spend guardrail first: it protects every account.
     spent = await asyncio.to_thread(store.spend_today)
@@ -298,8 +348,8 @@ async def request_call(request: web.Request) -> web.Response:
         return _error("Ava is fully booked for today. Please try again tomorrow.", 503)
     kind = await asyncio.to_thread(store.entitlement, phone, profile)
     if kind == "payment_required":
-        return _error(f"You've used your {config.FREE_CALLS} free calls. A day pass is "
-                      f"₹{config.DAY_PASS_PAISE // 100} for up to {config.DAY_PASS_CALLS} calls.",
+        return _error(f"You've used your free calls. Invite a friend to earn another one, or get a day "
+                      f"pass: ₹{config.DAY_PASS_PAISE // 100} for up to {config.DAY_PASS_CALLS} calls.",
                       402, payment_required=True)
     try:
         await asyncio.to_thread(store.check_and_record_call, phone)
@@ -308,7 +358,7 @@ async def request_call(request: web.Request) -> web.Response:
 
     whatsapp = form.get("whatsapp") == "yes" and bool(wa.enabled())  # off unless Twilio is fully set up
     allow_review = form.get("allow_review") == "yes"  # optional: lets the team read resume and transcripts
-    purposes = (["coaching_call", "resume_and_call_memory", "email_summary"]
+    purposes = ([f"{mode}_call", "resume_and_call_memory", "email_summary"]
                 + (["whatsapp_summary"] if whatsapp else []) + (["team_review"] if allow_review else []))
     await asyncio.to_thread(store.record_consent, phone, purposes, _client_ip(request),
                             request.headers.get("User-Agent", ""))
@@ -316,8 +366,13 @@ async def request_call(request: web.Request) -> web.Response:
         profile["resume_updated"] = time.time()
     profile.update(phone=phone, name=name, email=email, resume=resume, resume_doc=doc, details=details,
                    whatsapp_opt_in=whatsapp, allow_review=allow_review)
+    profile.setdefault("source", source)  # first touch wins
+    if heard and not profile.get("heard_from"):
+        profile["heard_from"] = heard
+    if interview:
+        profile["last_interview"] = interview
     await asyncio.to_thread(store.save_profile, profile)
-    rec = await asyncio.to_thread(store.create, profile, kind)
+    rec = await asyncio.to_thread(store.create, {**profile, "resume": call_background}, kind, mode, interview)
     base = _base_url(request)
     try:
         await asyncio.to_thread(
@@ -329,8 +384,9 @@ async def request_call(request: web.Request) -> web.Response:
         obs.log("call_place_failed", str(e), severity="ERROR", call_id=rec["sid"])
         return _error(str(e), 502)
     obs.log("call_placed", "outbound call placed", call_id=rec["sid"], phone_last4=phone[-4:],
-            entitlement=kind, resume_chars=len(resume), previous_calls=len(profile.get("calls", [])))
-    return web.json_response({"sid": rec["sid"]})
+            mode=mode, source=profile["source"].get("source", ""), entitlement=kind,
+            resume_chars=len(resume), previous_calls=len(profile.get("calls", [])))
+    return web.json_response({"sid": rec["sid"], "mode": mode})
 
 
 async def call_status(request: web.Request) -> web.Response:
@@ -554,7 +610,8 @@ async def admin_overview(request: web.Request) -> web.Response:
         return _error("Admins only.", 403)
     data = await asyncio.to_thread(admin.overview)
     obs.log("admin_view", "admin opened the overview", admin_last4=who[-4:])
-    return web.json_response({**data, "issue_labels": FEEDBACK_ISSUES, "expectations": EXPECTATIONS})
+    return web.json_response({**data, "issue_labels": FEEDBACK_ISSUES, "expectations": EXPECTATIONS,
+                              "heard_from_labels": attribution.HEARD_FROM})
 
 
 async def admin_user(request: web.Request) -> web.Response:

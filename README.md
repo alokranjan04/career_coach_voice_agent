@@ -1,10 +1,16 @@
 # Ava — AI career coach (phone)
 
-Users verify their mobile number once with an SMS OTP, upload a resume, and Ava
-calls them through Vobiz. During the roughly 10-minute call, Ava asks questions
-grounded in the resume, agrees a goal and a 30-day plan, then emails a summary with
-verified internet resources. Each number has a profile,
-so returning users only enter their number and Ava continues from the last call.
+Users verify their mobile number once with a voice-call code, upload a resume, and
+Ava calls them through Vobiz. Two kinds of call:
+
+- **Coaching** (~10 min): questions grounded in the resume, what they ask for today,
+  a goal and a 30-day plan, then an email with verified internet resources.
+- **Mock interview** (~12 min): five tailored questions for a chosen role, company
+  and style (optionally a job description), spoken feedback, then a scorecard email
+  with a score and a stronger answer for every question.
+
+Each number has a profile, so returning users only enter their number and Ava
+continues from the last call.
 
 Built from the `telephony-voice-agent` skill template (the Mydoot pattern), with
 outbound calling, memory, payments, compliance and observability added.
@@ -20,7 +26,10 @@ After the call ─▶ research (Gemini + Google Search, verified links) ─▶ e
 
 ## Plans
 
-First 3 calls free per number (counted when a call connects). Then a ₹499 day pass:
+First call free per number (counted when a call connects). Each friend who signs up
+through the user's invite link (`/?ref=<code>`) and has a first call of at least two
+minutes earns them one more, up to 3 free calls. Users who joined when everyone got
+3 free calls keep them. Then a ₹499 day pass:
 up to 3 calls within 24 hours, paid with UPI, card or netbanking through Razorpay
 Checkout. The pass is granted by the checkout callback or the webhook, whichever
 arrives first, exactly once.
@@ -30,8 +39,9 @@ arrives first, exactly once.
 | File | What it is |
 |---|---|
 | `agent/prompt.md` | The coach's instructions. Changes are blocked from deploying unless the regression test passes. |
-| `agent/tools.json` | The `save_session_summary` tool. |
-| `agent_config.json` | Name, model, voice, Sheet columns. |
+| `agent/interview_prompt.md` | The mock interviewer's instructions (same regression gate). |
+| `agent/tools.json`, `agent/interview_tools.json` | `save_session_summary` and `save_interview_report`. |
+| `agent_config.json` | Name, model, voice, call modes, Sheet columns. |
 | `agent/quality.py` + `docs/quality-rubric.md` | The quality rubric. |
 | `static/privacy.html`, `static/terms.html` | Legal pages: have a lawyer review them. |
 
@@ -74,9 +84,19 @@ Settings are kept between deploys and changed with `gcloud run services update`:
   Gemini Live tokens (summed per turn), research and quality-review tokens, Google
   Search queries, WhatsApp. Gemini prices are list estimates in `agent/config.py`.
 
+## Admin, feedback and growth tracking
+
+- `/admin`: numbers listed in `ADMIN_PHONES` (91XXXXXXXXXX, comma-separated) sign in with
+  the voice code. Counts, signups by source, users, feedback. A user's resume,
+  summaries and transcripts show only if they ticked the optional team-review box.
+- `/feedback`: stars, expectations, issues and ideas. Low ratings and missed calls email the admin.
+- Signup source: first-touch UTM tags (`?utm_source=linkedin&utm_campaign=launch`), invite
+  codes and the referring site, captured by `static/attribution.js` and stored at the
+  first verification. Tag every link you post so the admin panel can tell channels apart.
+
 ## Spending guardrails
 
-- Global daily cap (`DAILY_SPEND_CAP_INR`, default ₹1,500): new calls are refused for the rest of the IST day, and the admin is emailed.
+- Global daily cap (`DAILY_SPEND_CAP_INR`, default ₹5,000 for the launch month, about 80 full calls): new calls are refused for the rest of the IST day, and the admin is emailed.
 - Vobiz balance checked after every call and hourly; email below ₹200.
 - Gemini: AI Studio has no balance API, so estimated monthly Gemini spend is tracked against `GEMINI_MONTHLY_BUDGET_INR` (email at 80%), Gemini key/credit failures on a call alert immediately, and a ₹5,000/month Cloud Billing budget emails billing admins at 50/90/100%.
 - Per number: 5 minutes between calls, 3 calls a day.

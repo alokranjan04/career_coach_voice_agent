@@ -1,6 +1,7 @@
 // Web client: verify the number once (OTP), pay if the free calls are used up,
 // send the form (resume and/or profile) to /api/call, then follow the call live.
 import { friendlyOtpError, getConfig, getSession, sendCode, toE164 } from "/static/otp.js";
+import { getAttribution, invitedByFriend } from "/static/attribution.js";
 
 const $ = (id) => document.getElementById(id);
 const POLL_MS = 3000;
@@ -19,6 +20,8 @@ const TIMELINE = { calling: 0, answered: 1, in_call: 1, completed: 3, ended: 2, 
 
 let cfg = null;
 let session = { phone: "" };
+let currentSid = "";          // the call being followed on the page
+let currentMode = "coaching"; // "coaching" or "interview"
 
 function setStatus(el, text, isError = false) {
   el.textContent = text;
@@ -52,10 +55,62 @@ function renderOnFile() {
   }
 }
 
+// ---------- referrals ----------
+function renderReferral() {
+  const link = session.referral_link || "";
+  $("share").hidden = !link;
+  $("ref-banner").hidden = Boolean(session.has_profile) || !invitedByFriend();
+  if (!link) return;
+  $("share-link").value = $("share-link-after").value = link;
+  const max = cfg.free_calls_max;
+  $("share-text").textContent = `Each friend who has their first call earns you a free call, up to ${max} free calls in total.`
+    + (session.referral_bonus ? ` You've earned ${session.referral_bonus} so far.` : "");
+  const message = `I've been using Ava, an AI career coach that calls you for a 10-minute career chat or a mock interview. Your first call is free: ${link}`;
+  $("share-wa").href = `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
+document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
+  const input = $(b.dataset.copy);
+  try {
+    await navigator.clipboard.writeText(input.value);
+  } catch (_) {
+    input.select();
+    document.execCommand("copy");  // older browsers and non-secure contexts
+  }
+  b.textContent = "Copied ✓";
+  setTimeout(() => { b.textContent = "Copy"; }, 2000);
+}));
+
+// ---------- coaching call or mock interview ----------
+function selectMode(mode) {
+  currentMode = mode;
+  $("mode").value = mode;
+  for (const b of document.querySelectorAll("[data-mode]")) {
+    const on = b.dataset.mode === mode;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-checked", String(on));
+  }
+  const interview = mode === "interview";
+  $("interview-fields").hidden = !interview;
+  $("background-label").textContent = interview ? "Your background (helps Ava tailor the questions)" : "Your background";
+  $("start-btn").querySelector(".btn-label").textContent = interview ? "🎤 Start my mock interview" : "📞 Call me now";
+  if (interview) {
+    const last = session.last_interview || {};
+    if (!$("iv_role").value && last.role) $("iv_role").value = last.role;
+    if (!$("iv_company").value && last.company) $("iv_company").value = last.company;
+    if (last.type && $("iv_type").value === "mixed") $("iv_type").value = last.type;
+    if (!$("iv_role").value && $("target_role").value) $("iv_role").value = $("target_role").value;
+  }
+}
+document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => selectMode(b.dataset.mode)));
+if (new URLSearchParams(location.search).get("mode") === "interview") selectMode("interview");
+
 function renderSession() {
   const v = $("verified");
   const plan = $("plan");
   renderOnFile();
+  renderReferral();
+  $("heard-field").hidden = Boolean(session.has_profile);  // asked once, of new users
   if (!session.phone) { v.hidden = true; plan.hidden = true; return; }
   v.hidden = false;
   v.textContent = `✓ ${session.phone} is verified on this device${session.first_name ? ` · welcome back, ${session.first_name}` : ""}`;
@@ -65,7 +120,7 @@ function renderSession() {
     ? `Day pass active · ${session.pass_calls_left} call(s) left`
     : session.free_calls_left > 0
       ? `${session.free_calls_left} free call${session.free_calls_left === 1 ? "" : "s"} left`
-      : `Free calls used · day pass ₹${cfg.day_pass_rupees} for ${cfg.day_pass_calls} calls`;
+      : `Free calls used · invite a friend for another, or a day pass ₹${cfg.day_pass_rupees} for ${cfg.day_pass_calls} calls`;
 }
 
 // ---------- background tabs and resume drop zone ----------
@@ -143,7 +198,10 @@ dz.addEventListener("drop", (e) => {
 
 // ---------- call status ----------
 function show(status) {
-  const [orb, text] = MESSAGES[status] || MESSAGES.calling;
+  const [orb, plain] = MESSAGES[status] || MESSAGES.calling;
+  const text = status === "completed" && currentMode === "interview"
+    ? "Great interview! Your scorecard, with a stronger answer for every question, is on its way to your inbox."
+    : plain;
   $("orb").className = "orb " + orb;
   setStatus($("call-status"), text, status === "failed" || status === "no_answer");
   const reached = TIMELINE[status] ?? 0;
@@ -162,10 +220,10 @@ function show(status) {
   document.querySelectorAll("#rate .star").forEach((a) => {
     a.href = `/feedback?${q}&rating=${a.dataset.n}&source=after_call`;
   });
+  $("share-after").hidden = !(done && !missed && session.referral_link);
   return done;
 }
 
-let currentSid = "";
 
 async function poll(sid) {
   const started = Date.now();
@@ -181,8 +239,10 @@ async function poll(sid) {
 
 // ---------- steps ----------
 async function requestCall() {
-  setStatus($("setup-status"), "Preparing your call…");
-  const res = await fetch("/api/call", { method: "POST", body: new FormData($("setup-form")), credentials: "same-origin" });
+  setStatus($("setup-status"), currentMode === "interview" ? "Preparing your mock interview…" : "Preparing your call…");
+  const body = new FormData($("setup-form"));
+  body.append("attribution", JSON.stringify(getAttribution()));
+  const res = await fetch("/api/call", { method: "POST", body, credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.needs_verification) return startOtp();
   if (res.status === 402 && data.payment_required) return startPayment(data.error);
@@ -246,6 +306,10 @@ async function pay() {
 $("setup-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const button = $("start-btn");
+  if (currentMode === "interview" && $("iv_role").value.trim().length < 2) {
+    $("iv_role").focus();
+    return setStatus($("setup-status"), "Please tell us the role you're interviewing for.", true);
+  }
   if (!$("consent").checked) return setStatus($("setup-status"), "Please tick the consent box.", true);
   busy(button, true);
   try {

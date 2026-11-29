@@ -41,12 +41,18 @@
       <div class="stat-grid" id="stats"></div>
 
       <section id="users-tab" class="admin-section">
+        <div class="admin-bar"><h2>Signups by source</h2></div>
+        <div class="table-wrap"><table class="admin-table static" id="source-table">
+          <thead><tr><th>Source</th><th>Signups</th><th>Made a call</th><th>Conversion</th><th>Calls</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+
         <div class="admin-bar">
           <h2>Users</h2>
           <input id="search" type="search" placeholder="Search name, number or email" aria-label="Search users">
         </div>
         <div class="table-wrap"><table class="admin-table" id="users-table">
-          <thead><tr><th>Name</th><th>Number</th><th>Email</th><th>Calls</th><th>Last call</th><th>Team review</th><th>Resume</th></tr></thead>
+          <thead><tr><th>Name</th><th>Number</th><th>Email</th><th>Source</th><th>Calls</th><th>Last call</th><th>Team review</th><th>Resume</th></tr></thead>
           <tbody></tbody>
         </table></div>
         <p id="users-empty" class="muted" hidden>No users yet.</p>
@@ -138,6 +144,7 @@
       $("dash").hidden = false;
       $("refresh").hidden = false;
       renderStats();
+      renderSources();
       renderUsers();
       renderFeedback();
       showTab(location.hash === "#feedback" ? "feedback" : "users");
@@ -148,6 +155,7 @@
       const tiles = [
         ["Signed in", c.signed_in, "verified their number"], ["Requested a call", c.requested_a_call, "have a profile"],
         ["Calls", c.calls, `${c.calls_7d} in the last 7 days`], ["Summaries sent", c.summaries, "calls that reached the recap"],
+        ["Mock interviews", data.users.reduce((n, u) => n + (u.interviews || 0), 0), "of all calls"],
         ["Allow team review", c.review_allowed, "can see resume and transcripts"],
         ["Feedback", c.feedback, c.avg_rating ? `average ${c.avg_rating} ★` : "no ratings yet"],
       ];
@@ -155,12 +163,20 @@
         el("div", { class: "stat" }, el("span", { class: "stat-label" }, label), el("span", { class: "stat-value" }, value ?? 0), el("span", { class: "stat-sub" }, sub))));
     }
 
+    function renderSources() {
+      $("source-table").tBodies[0].replaceChildren(...data.by_source.map((r) => el("tr", {},
+        el("td", {}, r.source), el("td", {}, r.signups), el("td", {}, r.called),
+        el("td", {}, r.signups ? `${Math.round((100 * r.called) / r.signups)}%` : "—"), el("td", {}, r.calls))));
+    }
+
     function renderUsers() {
       const q = $("search").value.trim().toLowerCase();
       const rows = data.users.filter((u) => !q || [u.name, u.phone, u.email].join(" ").toLowerCase().includes(q));
       $("users-table").tBodies[0].replaceChildren(...rows.map((u) => el("tr", { tabindex: "0", onclick: () => openUser(u.phone), onkeydown: (e) => e.key === "Enter" && openUser(u.phone) },
         el("td", {}, u.name || el("span", { class: "muted" }, "(no call yet)")), el("td", {}, fmtPhone(u.phone)), el("td", {}, u.email),
-        el("td", {}, u.calls), el("td", {}, u.last_call || "—"),
+        el("td", {}, u.source, u.heard_from ? el("span", { class: "muted" }, ` · ${data.heard_from_labels[u.heard_from] || u.heard_from}`) : null),
+        el("td", {}, u.interviews ? `${u.calls} (${u.interviews} interview${u.interviews === 1 ? "" : "s"})` : u.calls),
+        el("td", {}, u.last_call || "—"),
         el("td", {}, el("span", { class: u.allow_review ? "pill ok" : "pill" }, u.allow_review ? "Allowed" : "Not allowed")),
         el("td", {}, u.has_resume ? (u.resume_filename || "Profile") : "—"))));
       $("users-empty").hidden = rows.length > 0;
@@ -201,16 +217,29 @@
       $("d-background-wrap").hidden = !u.background;
       $("d-background").textContent = u.background || "";
       $("d-calls").replaceChildren(...(u.calls_detail.length ? u.calls_detail.map((c, i) => {
-        const head = `Call ${i + 1} · ${c.date} · ${Math.round((c.duration || 0) / 60)} min · ${c.ended}${c.summary_saved ? " · summary sent" : ""}`;
+        const kind = c.mode === "interview" ? `Mock interview${c.role ? ` (${c.role})` : ""}` : "Coaching";
+        const head = `Call ${i + 1} · ${kind} · ${c.date} · ${Math.round((c.duration || 0) / 60)} min · ${c.ended}${c.summary_saved ? (c.mode === "interview" ? " · scorecard sent" : " · summary sent") : ""}`;
         if (!u.review_allowed) return el("p", { class: "call-line" }, head);
         const sm = c.summary || {};
         return el("details", { class: "call-detail" }, el("summary", {}, head),
-          Object.keys(sm).length ? el("dl", { class: "summary-dl" }, Object.entries(sm).filter(([, v]) => String(v).trim()).map(([k, v]) => [el("dt", {}, k.replaceAll("_", " ")), el("dd", {}, v)])) : null,
+          Object.keys(sm).length ? el("dl", { class: "summary-dl" }, Object.entries(sm).filter(([, v]) => String(v).trim()).map(([k, v]) => [el("dt", {}, k.replaceAll("_", " ")), el("dd", {}, valueNode(v))])) : null,
           c.resources_sent?.length ? el("p", { class: "muted" }, `Resources sent: ${c.resources_sent.length}`) : null,
           c.transcript ? el("details", {}, el("summary", {}, "Transcript"), el("pre", { class: "pre" }, c.transcript)) : null);
       }) : [el("p", { class: "muted" }, "No calls yet.")]));
       $("d-feedback").replaceChildren(...(u.feedback.length ? u.feedback.map((f) => feedbackCard(f, false)) : [el("p", { class: "muted" }, "None.")]));
       $("detail").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    // Summary values are text, except an interview's list of questions.
+    function valueNode(v) {
+      if (Array.isArray(v)) {
+        return el("ol", { class: "q-list" }, v.map((q) => typeof q === "object" && q
+          ? el("li", {}, el("b", {}, q.question || ""), q.score ? ` · ${q.score}/5` : "",
+               q.answer_summary ? el("div", { class: "muted" }, `Answer: ${q.answer_summary}`) : null,
+               q.improve ? el("div", {}, `Improve: ${q.improve}`) : null)
+          : el("li", {}, String(q))));
+      }
+      return typeof v === "object" && v ? JSON.stringify(v) : String(v);
     }
 
     function showTab(name) {

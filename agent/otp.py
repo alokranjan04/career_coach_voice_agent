@@ -51,7 +51,8 @@ def start(phone: str, ip: str) -> str:
 
     code = f"{secrets.randbelow(10**6):06d}"
     token = secrets.token_urlsafe(16)
-    store.put_json(f"otp/{phone}.json", {"code": code, "token": token, "expires": time.time() + TTL_SECS,
+    kept = {k: rec[k] for k in ("first_verified_at", "verified_at", "source") if k in rec}  # signup history
+    store.put_json(f"otp/{phone}.json", {**kept, "code": code, "token": token, "expires": time.time() + TTL_SECS,
                                          "attempts": 0, "spoken": False, "sends": sends + [time.time()]})
     store.put_json(f"otp_token/{token}.json", {"phone": phone, "expires": time.time() + TTL_SECS})
     store.put_json(ip_path, ip_sends + [time.time()])
@@ -84,8 +85,10 @@ def answer_xml(code: str) -> str:
             '<Wait length="1"/><Speak voice="WOMAN" language="en-IN">Goodbye.</Speak><Hangup/></Response>')
 
 
-def verify(phone: str, code: str) -> None:
-    """Raise OtpError unless the code is right; a correct code can't be reused."""
+def verify(phone: str, code: str, source: dict | None = None) -> bool:
+    """Raise OtpError unless the code is right; a correct code can't be reused.
+    Returns True when this is the number's first verification (a new signup);
+    `source` (agent/attribution.py) is kept from that first verification."""
     rec = store.get_json(f"otp/{phone}.json") or {}
     if not rec.get("code") or rec.get("expires", 0) < time.time():
         raise OtpError("That code has expired. Please request a new one.")
@@ -95,5 +98,12 @@ def verify(phone: str, code: str) -> None:
         rec["attempts"] = rec.get("attempts", 0) + 1
         store.put_json(f"otp/{phone}.json", rec)
         raise OtpError("That code isn't right. Please check and try again.")
-    # Keep only the rate-limit history, and when the number was verified (admin sign-in counts).
-    store.put_json(f"otp/{phone}.json", {"sends": rec.get("sends", []), "verified_at": time.time()})
+    # Keep only the rate-limit history, when the number was first and last verified
+    # (signups in the admin panel), and where the first verification came from.
+    now = time.time()
+    first = rec.get("first_verified_at") or rec.get("verified_at")
+    kept = {"sends": rec.get("sends", []), "first_verified_at": first or now, "verified_at": now}
+    if rec.get("source") or source:
+        kept["source"] = rec.get("source") or source
+    store.put_json(f"otp/{phone}.json", kept)
+    return not first

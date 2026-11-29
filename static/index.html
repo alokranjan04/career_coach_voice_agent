@@ -40,13 +40,14 @@
         <div class="hero-copy reveal">
           <span class="eyebrow"><span class="dot"></span> AI career coach · on a phone call</span>
           <h1>Career clarity in a <span class="grad-text">10-minute call</span>.</h1>
-          <p class="lead">Meet <strong>Ava</strong>, your personal AI career coach. Share your resume or a few details, and Ava calls you to dig into your experience, agree on one clear goal, and build a 30-day plan you can act on tomorrow.</p>
+          <p class="lead">Meet <strong>Ava</strong>, your personal AI career coach. Share your resume or a few details, and Ava calls you to dig into your experience, agree on one clear goal, and build a 30-day plan you can act on tomorrow. Interview coming up? Ava can run a <strong>realistic mock interview</strong> and email you a scorecard.</p>
           <div class="hero-cta">
             <a class="btn btn-primary btn-lg" href="#start">Get my free call <span aria-hidden="true">→</span></a>
             <a class="btn btn-ghost btn-lg" href="#how">See how it works</a>
           </div>
           <ul class="chips" aria-label="Highlights">
-            <li>3 free calls</li>
+            <li>First call free</li>
+            <li>Mock interviews</li>
             <li>No app needed</li>
             <li>Remembers your journey</li>
             <li>Private &amp; secure</li>
@@ -85,7 +86,7 @@
         <ol class="steps">
           <li class="step reveal"><span class="step-no">1</span><h3>Share your background</h3><p>Upload your resume, or skip it and tell us your current role and the role you want. It takes a minute.</p></li>
           <li class="step reveal"><span class="step-no">2</span><h3>Verify your number</h3><p>We call you with a one-time code to confirm it's your phone. We remember it, so you're not asked again on this device.</p></li>
-          <li class="step reveal"><span class="step-no">3</span><h3>Ava calls you</h3><p>A focused ~10-minute conversation in English. Your summary, plan and resources arrive by email right after.</p></li>
+          <li class="step reveal"><span class="step-no">3</span><h3>Ava calls you</h3><p>A focused ~10-minute coaching call or mock interview in English. Your plan, or your interview scorecard, arrives by email right after.</p></li>
         </ol>
       </div>
     </section>
@@ -99,9 +100,9 @@
         </div>
         <div class="cards">
           <article class="card feature reveal"><div class="icon">📄</div><h3>Questions from your resume</h3><p>Ava refers to your real roles, projects and numbers, and asks what a hiring manager would ask.</p></article>
-          <article class="card feature reveal"><div class="icon">🎯</div><h3>One clear goal</h3><p>A specific target role with a timeline, and an honest view of the gaps between you and it.</p></article>
-          <article class="card feature reveal"><div class="icon">🗓</div><h3>A 30-day action plan</h3><p>Two or three concrete actions, each with an output and a deadline, plus resume fixes where they help.</p></article>
+          <article class="card feature reveal"><div class="icon">🎯</div><h3>A clear goal and a 30-day plan</h3><p>A specific target role with a timeline, an honest view of the gaps, and two or three actions with deadlines.</p></article>
           <article class="card feature reveal"><div class="icon">🔗</div><h3>Hand-picked resources</h3><p>Talks, courses (only if a gap needs one) and senior people to connect with, found on the web and checked. Never promotions.</p></article>
+          <article class="card feature reveal"><div class="icon">🎤</div><h3>Mock interviews</h3><p>Practise for a real role: five tailored questions, follow-ups like a real interviewer, honest spoken feedback, then a scorecard with a stronger answer for every question.</p></article>
           <article class="card feature reveal"><div class="icon">🧠</div><h3>Remembers your journey</h3><p>Next time, just enter your number. Ava picks up where you left off and checks how your plan went.</p></article>
           <article class="card feature reveal"><div class="icon">🔒</div><h3>Private by design</h3><p>Your number is verified, your data stays in India-based storage, and you can download or delete it anytime.</p></article>
         </div>
@@ -114,19 +115,58 @@
         <div class="start-copy reveal">
           <span class="kicker">Talk to Ava</span>
           <h2>Get your call now</h2>
-          <p>Upload your resume and we'll pick up your phone number and email from it. Ava calls you within seconds. Already spoken with Ava? Your resume, details and previous calls are remembered; upload a new resume any time and Ava will use the latest one.</p>
+          <p>Choose a coaching call or a mock interview, upload your resume and we'll pick up your phone number and email from it. Ava calls you within seconds. Already spoken with Ava? Your resume, details and previous calls are remembered; upload a new resume any time and Ava will use the latest one.</p>
+          <p id="ref-banner" class="hint ref-banner" hidden>🎁 A friend invited you. Your first call with Ava is free.</p>
           <p id="plan" class="plan-pill" hidden></p>
+          <div id="share" class="share-card" hidden>
+            <p class="share-title">Get more free calls</p>
+            <p class="share-text" id="share-text"></p>
+            <div class="share-row">
+              <input id="share-link" readonly aria-label="Your invite link">
+              <button type="button" class="btn btn-ghost btn-sm" data-copy="share-link">Copy</button>
+              <a class="btn btn-primary btn-sm" id="share-wa" target="_blank" rel="noopener">WhatsApp</a>
+            </div>
+          </div>
           <ul class="checklist">
             <li>Calls come from <strong>+91 80654 81243</strong></li>
             <li>About 10 minutes, in English</li>
-            <li>Summary and resources by email</li>
+            <li>Coaching plan or interview scorecard by email</li>
           </ul>
         </div>
 
         <div id="setup" class="form-card reveal">
           <form id="setup-form" novalidate>
             <div class="field">
-              <span class="label">Your background</span>
+              <span class="label" id="mode-label">What would you like?</span>
+              <div class="segmented" role="radiogroup" aria-labelledby="mode-label">
+                <button type="button" role="radio" id="mode-coaching" aria-checked="true" class="seg active" data-mode="coaching">🎯 Career coaching</button>
+                <button type="button" role="radio" id="mode-interview" aria-checked="false" class="seg" data-mode="interview">🎤 Mock interview</button>
+              </div>
+              <input type="hidden" id="mode" name="mode" value="coaching">
+            </div>
+
+            <div id="interview-fields" class="interview-fields" hidden>
+              <div class="field-row">
+                <div class="field"><label for="iv_role">Role you're interviewing for</label><input id="iv_role" name="iv_role" maxlength="100" placeholder="Product Manager"></div>
+                <div class="field"><label for="iv_company">Company <span class="opt">(optional)</span></label><input id="iv_company" name="iv_company" maxlength="100" placeholder="Flipkart"></div>
+              </div>
+              <div class="field">
+                <label for="iv_type">Interview style</label>
+                <select id="iv_type" name="iv_type">
+                  <option value="mixed">Mixed: like a real first round</option>
+                  <option value="behavioural">Behavioural: past situations and examples</option>
+                  <option value="technical">Technical: role-specific problem solving</option>
+                  <option value="hr">HR and fit: motivation, strengths, salary talk</option>
+                </select>
+              </div>
+              <details class="jd">
+                <summary>Paste the job description <span class="opt">(optional, makes questions sharper)</span></summary>
+                <textarea id="iv_jd" name="iv_jd" rows="5" maxlength="4000" placeholder="Paste the job description here"></textarea>
+              </details>
+            </div>
+
+            <div class="field">
+              <span class="label" id="background-label">Your background</span>
               <div class="segmented" role="tablist" aria-label="Background">
                 <button type="button" role="tab" id="tab-resume" aria-selected="true" aria-controls="panel-resume" class="seg active">📄 Upload resume</button>
                 <button type="button" role="tab" id="tab-details" aria-selected="false" aria-controls="panel-details" class="seg">✍️ Tell us about you</button>
@@ -165,6 +205,22 @@
             <div class="field-row">
               <div class="field"><label for="name">Your name <span class="opt" id="name-opt" hidden>(optional)</span></label><input id="name" name="name" maxlength="80" autocomplete="name" placeholder="Priya Sharma"></div>
               <div class="field"><label for="email">Email for your summary <span class="opt" id="email-opt" hidden>(optional)</span></label><input id="email" name="email" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com"></div>
+            </div>
+
+            <div class="field" id="heard-field">
+              <label for="heard_from">How did you hear about us? <span class="opt">(optional)</span></label>
+              <select id="heard_from" name="heard_from">
+                <option value="">Choose one</option>
+                <option value="linkedin">LinkedIn</option>
+                <option value="friend">A friend or colleague</option>
+                <option value="whatsapp">WhatsApp group</option>
+                <option value="college">College or placement cell</option>
+                <option value="instagram">Instagram</option>
+                <option value="youtube">YouTube</option>
+                <option value="reddit">Reddit</option>
+                <option value="search">Google search</option>
+                <option value="other">Other</option>
+              </select>
             </div>
 
             <label id="whatsapp-option" class="check" hidden>
@@ -224,6 +280,14 @@
             </div>
           </div>
           <a id="report" class="btn btn-link" href="/feedback" hidden>Didn't get the call? Tell us what happened</a>
+          <div id="share-after" class="share-card" hidden>
+            <p class="share-title">Know someone who'd find this useful?</p>
+            <p class="share-text">Share your link. When they have their first call, you get a free call too.</p>
+            <div class="share-row">
+              <input id="share-link-after" readonly aria-label="Your invite link">
+              <button type="button" class="btn btn-ghost btn-sm" data-copy="share-link-after">Copy</button>
+            </div>
+          </div>
           <button id="again" type="button" class="btn btn-ghost btn-block" hidden>Back</button>
         </div>
       </div>
@@ -240,8 +304,8 @@
           <article class="price-card reveal">
             <h3>Free</h3>
             <div class="price"><span class="amount">₹0</span></div>
-            <p class="price-sub">Your first 3 coaching calls</p>
-            <ul class="checklist"><li>~10-minute calls with Ava</li><li>Goal, 30-day plan &amp; resources by email</li><li>Ava remembers every call</li></ul>
+            <p class="price-sub">Your first call, plus one more for every friend who joins (up to 3)</p>
+            <ul class="checklist"><li>Coaching calls or mock interviews</li><li>Plan, resources or scorecard by email</li><li>Ava remembers every call</li></ul>
             <a href="#start" class="btn btn-ghost btn-block">Get a free call</a>
           </article>
           <article class="price-card featured reveal">
@@ -249,7 +313,7 @@
             <h3>Day pass</h3>
             <div class="price"><span class="amount">₹499</span><span class="per">/ 24 hours</span></div>
             <p class="price-sub">Up to 3 calls within 24 hours</p>
-            <ul class="checklist"><li>Everything in Free</li><li>Prep for an interview or offer call</li><li>Pay with UPI, cards or netbanking</li></ul>
+            <ul class="checklist"><li>Everything in Free</li><li>Mock interviews the day before the real one</li><li>Pay with UPI, cards or netbanking</li></ul>
             <a href="#start" class="btn btn-primary btn-block">Talk to Ava</a>
           </article>
         </div>
@@ -267,6 +331,8 @@
           <details class="reveal"><summary>Is Ava a real person?</summary><p>No. Ava is an AI career coach. She gives practical, specific guidance based on what you share, but it's not legal, financial or mental-health advice, and she can't promise jobs or salaries.</p></details>
           <details class="reveal"><summary>Do I have to upload my resume?</summary><p>No. You can choose "Tell us about you" and type your current role, experience and the role you want. A resume lets Ava ask sharper questions, but it's optional.</p></details>
           <details class="reveal"><summary>What happens after the call?</summary><p>Within a few minutes you get an email with your goal, gaps to close, a 30-day plan, resume tips and hand-picked resources: videos, courses only where they help, and senior people to connect with.</p></details>
+          <details class="reveal"><summary>How does the mock interview work?</summary><p>Choose "Mock interview", tell us the role (and the company or job description if you have them). Ava asks about five realistic questions with follow-ups, like a real interviewer, then gives you spoken feedback. A scorecard with a score and a stronger answer for every question arrives by email.</p></details>
+          <details class="reveal"><summary>How do I get more free calls?</summary><p>Your first call is free. After that, share your invite link: each friend who has their first call earns you another free call, up to 3 free calls in total. You can also buy a day pass.</p></details>
           <details class="reveal"><summary>Will Ava remember me next time?</summary><p>Yes. Enter the same number and Ava continues from your last call. You can download or delete everything on the <a href="/my-data">My data</a> page.</p></details>
           <details class="reveal"><summary>Which language does Ava speak?</summary><p>English. You can speak in Hindi or Hinglish and Ava will understand, but she replies in English.</p></details>
           <details class="reveal"><summary>How is my data protected?</summary><p>Your number is verified by a one-time code, data is stored in Google Cloud in Mumbai, and nothing is sold or used for ads. Read the <a href="/privacy">privacy policy</a>.</p></details>

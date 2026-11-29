@@ -1,6 +1,7 @@
 """Configuration: environment (.env only) plus the agent definition files."""
 import json
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -17,9 +18,13 @@ def env(name: str, default: str = "") -> str:
 
 
 AGENT = json.loads((ROOT / "agent_config.json").read_text(encoding="utf-8"))
-PROMPT_TEMPLATE = (ROOT / AGENT.get("prompt_file", "agent/prompt.md")).read_text(encoding="utf-8")
-TOOL_DECLARATIONS = json.loads(
-    (ROOT / AGENT.get("tools_file", "agent/tools.json")).read_text(encoding="utf-8"))
+# Each call mode (career coaching, mock interview) has its own prompt and tools.
+MODES = tuple(AGENT["modes"])
+DEFAULT_MODE = MODES[0]
+PROMPTS = {m: (ROOT / spec["prompt_file"]).read_text(encoding="utf-8") for m, spec in AGENT["modes"].items()}
+TOOLS = {m: json.loads((ROOT / spec["tools_file"]).read_text(encoding="utf-8"))
+         for m, spec in AGENT["modes"].items()}
+PROMPT_TEMPLATE, TOOL_DECLARATIONS = PROMPTS[DEFAULT_MODE], TOOLS[DEFAULT_MODE]
 
 GEMINI_API_KEY = env("GEMINI_API_KEY")
 GEMINI_WS_URL = (
@@ -70,7 +75,14 @@ SESSION_SECRET = env("SESSION_SECRET")  # signs the "verified phone" cookie
 SESSION_DAYS = int(env("SESSION_DAYS", "180"))  # a verified number isn't asked again for this long
 
 # ---------- plans and payments (Razorpay) ----------
-FREE_CALLS = int(env("FREE_CALLS", "3"))
+# New users get FREE_CALLS; each friend they refer who has a real first call adds
+# REFERRAL_BONUS_CALLS, up to FREE_CALLS_MAX. Users who joined when everyone got
+# LEGACY_FREE_CALLS keep that allowance.
+FREE_CALLS = int(env("FREE_CALLS", "1"))
+FREE_CALLS_MAX = int(env("FREE_CALLS_MAX", "3"))
+LEGACY_FREE_CALLS = 3
+REFERRAL_BONUS_CALLS = int(env("REFERRAL_BONUS_CALLS", "1"))
+REFERRAL_MIN_SECS = int(env("REFERRAL_MIN_SECS", "120"))  # the friend's call must be a real one
 DAY_PASS_PAISE = int(env("DAY_PASS_PAISE", "49900"))  # ₹499
 DAY_PASS_CALLS = int(env("DAY_PASS_CALLS", "3"))
 DAY_PASS_HOURS = int(env("DAY_PASS_HOURS", "24"))
@@ -89,8 +101,10 @@ CONSENT_VERSION = "2026-11-29"  # adds the optional team-review consent and feed
 RETENTION_DAYS = int(env("RETENTION_DAYS", "365"))  # profiles and transcripts after last activity
 
 # ---------- spend guardrails (INR) ----------
-DAILY_SPEND_CAP_INR = float(env("DAILY_SPEND_CAP_INR", "1500"))
-GEMINI_MONTHLY_BUDGET_INR = float(env("GEMINI_MONTHLY_BUDGET_INR", "5000"))
+# Launch month: a full coaching call costs about ₹60 (Gemini Live ~₹4.5/min plus
+# ~₹17 of research and quality scoring), so ₹5,000 covers ~80 calls on a busy day.
+DAILY_SPEND_CAP_INR = float(env("DAILY_SPEND_CAP_INR", "5000"))
+GEMINI_MONTHLY_BUDGET_INR = float(env("GEMINI_MONTHLY_BUDGET_INR", "40000"))
 VOBIZ_LOW_BALANCE_INR = float(env("VOBIZ_LOW_BALANCE_INR", "200"))
 USD_INR = float(env("USD_INR", "88"))
 # Gemini list prices, USD per million tokens. Estimates from third-party listings:
@@ -115,11 +129,31 @@ def mask_email(email: str) -> str:
     return f"{user[:1]}…@{domain}" if domain else ""
 
 
-def system_prompt(name: str, resume: str, history: str, email: str = "", whatsapp: bool = False) -> str:
-    # str.replace, not format(): resumes contain braces. {resume} and {history}
-    # last, so text inside them is never treated as a placeholder.
+_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
+
+INTERVIEW_TYPES = {
+    "mixed": "a mix of behavioural, role-specific and motivation questions",
+    "behavioural": "behavioural questions (past situations, answered with examples)",
+    "technical": "role-specific technical and problem-solving questions that can be answered by speaking",
+    "hr": "HR and fit questions: motivation, strengths, weaknesses, career story, salary expectations",
+}
+
+
+def system_prompt(name: str, resume: str, history: str, email: str = "", whatsapp: bool = False,
+                  mode: str = DEFAULT_MODE, interview: dict | None = None) -> str:
+    """Fill the mode's prompt template. One pass over the template: text inside a
+    value (a resume or job description may contain braces) is never re-read as a
+    placeholder. Unknown placeholders are left as they are."""
     channels = f"your email, {mask_email(email)}" if email else "your email"
     if whatsapp:
         channels += ", and a short version on WhatsApp"
-    return (PROMPT_TEMPLATE.replace("{name}", name).replace("{delivery}", channels)
-            .replace("{history}", history).replace("{resume}", resume))
+    iv = interview or {}
+    values = {
+        "name": name, "delivery": channels, "history": history, "resume": resume,
+        "role": iv.get("role", ""),
+        "company": iv.get("company") or "a typical company hiring for this role",
+        "interview_type": INTERVIEW_TYPES.get(iv.get("type", ""), INTERVIEW_TYPES["mixed"]),
+        "job_description": iv.get("job_description") or "(none given)",
+    }
+    template = PROMPTS.get(mode, PROMPTS[DEFAULT_MODE])
+    return _PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), template)

@@ -37,6 +37,8 @@ class Call:
         self.resume, self.history = rec["resume"], rec.get("history", "")
         self.whatsapp = bool(rec.get("whatsapp"))
         self.allow_review = bool(rec.get("allow_review"))  # may the team read the transcript in the Sheet
+        self.mode = rec.get("mode") if rec.get("mode") in config.MODES else config.DEFAULT_MODE
+        self.interview = rec.get("interview") or {}
         self.entitlement = rec.get("entitlement", "free")
         self.call_uuid = rec.get("call_uuid", "")
         self.t0 = time.time()
@@ -83,8 +85,8 @@ def _setup_message(call: Call) -> dict:
         "inputAudioTranscription": {},
         "outputAudioTranscription": {},
         "systemInstruction": {"parts": [{"text": config.system_prompt(
-            call.name, call.resume, call.history, call.email, call.whatsapp)}]},
-        "tools": config.TOOL_DECLARATIONS,
+            call.name, call.resume, call.history, call.email, call.whatsapp, call.mode, call.interview)}]},
+        "tools": config.TOOLS[call.mode],
     }}
 
 
@@ -120,7 +122,7 @@ async def call_handler(request: web.Request) -> web.WebSocketResponse:
     call = Call(rec)
     if phone.needs_start:
         call.stream_id = start.get("streamId", "")
-    call.log("call started", event="call_started", entitlement=call.entitlement,
+    call.log("call started", event="call_started", entitlement=call.entitlement, mode=call.mode,
              resume_chars=len(call.resume), history_chars=len(call.history))
     await asyncio.to_thread(store.update, call.sid, status="in_call", token="")  # token is single-use
     # The call connected: count it against the free allowance or the day pass.
@@ -276,7 +278,7 @@ async def _run_tools(gem, tool_call: dict, call: Call) -> None:
             call.tool_running = False
         call.log(f"tool result {name}: {result}", event="tool_result", tool=name,
                  severity="INFO" if result.get("success") else "ERROR")
-        if name == "save_session_summary":
+        if tools.ends_call(name):
             call.summary = call.summary or dict(args)  # email it even if the sheet write failed
         if result.get("success") and tools.ends_call(name) and not call.end_after_turn:
             call.end_after_turn = True
@@ -321,13 +323,73 @@ def _summary_email(call: Call, resources_text: str) -> str:
             body += [title.upper(), str(sm[key]).strip(), ""]
     if resources_text:
         body += [resources_text]
-    body += ["HOW WAS YOUR CALL?",
-             "Rate it in 30 seconds, tell us what didn't work, or share an idea:",
-             f"{config.SITE_URL}/feedback?call={call.sid}", "",
-             "All the best!", "Ava", "",
-             "This summary was written by an AI coach. Treat it as guidance, not professional advice.",
-             f"Your data and rights: {config.SITE_URL}/my-data · Privacy policy: {config.SITE_URL}/privacy"]
+    body += _email_footer(call, "This summary was written by an AI coach. Treat it as guidance, "
+                                "not professional advice.")
     return "\n".join(body)
+
+
+def _email_footer(call: Call, disclaimer: str) -> list:
+    return ["HOW WAS YOUR CALL?",
+            "Rate it in 30 seconds, tell us what didn't work, or share an idea:",
+            f"{config.SITE_URL}/feedback?call={call.sid}", "",
+            "KNOW SOMEONE WHO'D FIND THIS USEFUL?",
+            f"Share your link. When a friend has their first call, you get a free call too "
+            f"(up to {config.FREE_CALLS_MAX} free calls in total):",
+            f"{config.SITE_URL}/?ref={store.referral_code(call.phone)}", "",
+            "All the best!", "Ava", "", disclaimer,
+            f"Your data and rights: {config.SITE_URL}/my-data · Privacy policy: {config.SITE_URL}/privacy"]
+
+
+def _stars(score) -> str:
+    try:
+        n = max(0, min(5, int(score)))
+    except (TypeError, ValueError):
+        return "not scored"
+    return f"{'★' * n}{'☆' * (5 - n)} ({n}/5)"
+
+
+def _interview_email(call: Call) -> str:
+    """The mock interview scorecard: overall verdict, then every question."""
+    r = call.summary
+    role = str(r.get("target_role") or call.interview.get("role", "")).strip()
+    company = str(r.get("company") or call.interview.get("company", "")).strip()
+    body = [f"Hi {call.name},", "",
+            f"Thanks for your mock interview with Ava{f' for {role}' if role else ''}"
+            f"{f' at {company}' if company else ''}. Here's your scorecard.", "",
+            "OVERALL", f"{_stars(r.get('overall_score'))} · Hiring signal: {r.get('verdict') or 'not given'}", ""]
+    for title, key in (("What you did well", "strengths"), ("Fix these before the real interview", "improvements"),
+                       ("Practise next", "practice_next")):
+        if str(r.get(key, "")).strip():
+            body += [title.upper(), str(r[key]).strip(), ""]
+    questions = r.get("questions")
+    if isinstance(questions, list) and questions:
+        body += ["QUESTION BY QUESTION", ""]
+        for i, q in enumerate(questions, 1):
+            if not isinstance(q, dict):
+                body += [f"{i}. {q}", ""]
+                continue
+            body.append(f"{i}. {str(q.get('question', '')).strip()}")
+            body.append(f"   Score: {_stars(q.get('score'))}")
+            for label, key in (("Your answer", "answer_summary"), ("What worked", "went_well"),
+                               ("To improve", "improve"), ("A stronger answer", "stronger_answer")):
+                if str(q.get(key, "")).strip():
+                    body.append(f"   {label}: {str(q[key]).strip()}")
+            body.append("")
+    elif str(questions or "").strip():
+        body += ["QUESTION BY QUESTION", str(questions).strip(), ""]
+    body += ["Ready for another round? Request a new mock interview or a coaching call any time:",
+             f"{config.SITE_URL}/#start", ""]
+    body += _email_footer(call, "This scorecard was written by an AI interviewer. Real interviews vary; "
+                                "treat it as practice guidance.")
+    return "\n".join(body)
+
+
+def _referral_email(name: str, calls_left: int) -> str:
+    left = f"You now have {calls_left} free call{'' if calls_left == 1 else 's'} available." if calls_left else ""
+    return "\n".join([f"Hi {name or 'there'},", "",
+                      "A friend you invited just had their first call with Ava, so you've earned a free call.",
+                      left, "", f"Book it whenever you like: {config.SITE_URL}/#start", "",
+                      "Thank you for spreading the word!", "Ava"])
 
 
 def _step(call: Call, name: str, fn, *args, **kwargs):
@@ -348,7 +410,12 @@ def _after_call(call: Call) -> None:
     text = "\n".join(call.transcript) or "(empty)"
 
     found, wa_sid, wa_cost = {}, "", 0.0
-    if call.summary:
+    if call.summary and call.mode == "interview":
+        # The scorecard is the product here: no web research, so it costs less and arrives sooner.
+        if _step(call, "email", integrations.send_email, call.email,
+                 "Your mock interview scorecard", _interview_email(call)):
+            call.log("interview scorecard emailed", event="email_sent")
+    elif call.summary:
         found = _step(call, "research", resources.find_resources, call.summary, call.resume, call.usage) or {}
         body = _summary_email(call, resources.email_section(found) if found else "")
         if _step(call, "email", integrations.send_email, call.email,
@@ -362,16 +429,29 @@ def _after_call(call: Call) -> None:
                 wa_cost = config.PRICE_WHATSAPP_INR
                 call.log("whatsapp summary sent", event="whatsapp_sent", twilio_sid=wa_sid)
 
+    # A friend's first real call earns the person who referred them a free call.
+    if duration >= config.REFERRAL_MIN_SECS:
+        credit = _step(call, "referral_credit", store.credit_referral, call.phone) or {}
+        if credit:
+            call.log("referral credited", event="referral_credited", earned=credit["earned"])
+            referrer = _step(call, "referrer_profile", store.load_profile, credit["referrer"]) or {}
+            if credit["earned"] and referrer.get("email"):
+                _step(call, "referral_email", integrations.send_email, referrer["email"],
+                      "You've earned a free call with Ava",
+                      _referral_email(referrer.get("name", "").split(" ")[0], credit["calls_left"]))
+
     q = None
     if len(call.transcript) >= 4 and config.GEMINI_API_KEY:
-        q = _step(call, "quality", quality.score_transcript, text, call.resume, call.usage)
+        q = _step(call, "quality", quality.score_transcript, text, call.resume, call.usage, call.mode)
         if q:
-            call.log("call scored", event="quality_scored", overall=q.get("overall"), scores=q["scores"])
+            rubric = quality.rubric_for(call.mode)
+            call.log("call scored", event="quality_scored", mode=call.mode, overall=q.get("overall"),
+                     scores=q["scores"])
             if config.SPREADSHEET_ID:
-                _step(call, "quality_row", integrations.append_row, "Quality",
-                      ["Timestamp", "Call", "overall", *quality.RUBRIC, "issues", "best_moment"],
+                _step(call, "quality_row", integrations.append_row, quality.QUALITY_TABS[call.mode],
+                      ["Timestamp", "Call", "overall", *rubric, "issues", "best_moment"],
                       [time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(call.t0)), call.sid,
-                       q.get("overall"), *[q["scores"].get(k) for k in quality.RUBRIC],
+                       q.get("overall"), *[q["scores"].get(k) for k in rubric],
                        " | ".join(q.get("issues", [])), q.get("best_moment", "")])
 
     # Cost: Vobiz's billed figure (it can lag a few seconds), else the tariff estimate.
@@ -412,7 +492,8 @@ def _after_call(call: Call) -> None:
 
     _step(call, "profile_update", store.append_call_to_profile, call.phone, {
         "date": datetime.now(tools.TZ).strftime("%d %b %Y, %I:%M %p"),
-        "duration": duration, "ended": call.end_reason,
+        "duration": duration, "ended": call.end_reason, "mode": call.mode,
+        "interview": call.interview if call.mode == "interview" else {},
         "summary": call.summary, "transcript": text if call.transcript else "",
         "resources_sent": [f"{i.get('title') or i.get('name')}: {i['url']}"
                            for k in ("videos", "learning", "reading", "people") for i in found.get(k, [])]})

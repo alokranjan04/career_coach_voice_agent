@@ -10,10 +10,16 @@
   spend/<YYYY-MM-DD>.json      estimated spend per IST day, for the daily cap
   alerts/<key>.json            alert throttle
   deletions/<sha256>.json      proof that a deletion request was carried out (no personal data)
-  usage/<sha256>.json          free calls used, under a hash of the number (survives deletion
-                               so it can't be reset to get more free calls)
+  usage/<sha256>.json          free calls used and referral bonus, under a hash of the number
+                               (survives deletion so it can't be reset to get more free calls)
+  referral_codes/<code>.json   which number a referral code belongs to (deleted with that user)
+  referrals/<sha256>.json      who referred a new user (by code) and whether it was credited;
+                               kept as a bare marker after deletion so it can't be credited twice
+  feedback/<id>.json           feedback from the website
 """
+import base64
 import hashlib
+import hmac
 import json
 import secrets
 import time
@@ -107,6 +113,15 @@ def append_call_to_profile(phone: str, entry: dict) -> None:
     save_profile(profile)
 
 
+def _as_text(value) -> str:
+    """Summary values are strings, except an interview's list of questions."""
+    if isinstance(value, list):
+        return " | ".join(_as_text(v) for v in value)
+    if isinstance(value, dict):
+        return "; ".join(f"{k.replace('_', ' ')}: {_as_text(v)}" for k, v in value.items() if _as_text(v).strip())
+    return str(value)
+
+
 def history_text(profile: dict) -> str:
     """Past calls for the prompt, oldest first. Summaries for all calls,
     transcripts for the most recent ones that fit in HISTORY_CHARS."""
@@ -115,11 +130,14 @@ def history_text(profile: dict) -> str:
         return "(none: this is the first call)"
     blocks, budget = [], HISTORY_CHARS
     for i, c in reversed(list(enumerate(calls, 1))):
-        head = f"CALL {i}: {c.get('date', '')}, {c.get('duration', 0)} seconds, ended: {c.get('ended', '')}"
+        kind = "mock interview" if c.get("mode") == "interview" else "coaching call"
+        head = (f"CALL {i} ({kind}): {c.get('date', '')}, {c.get('duration', 0)} seconds, "
+                f"ended: {c.get('ended', '')}")
         summary = c.get("summary") or {}
         lines = [head]
         if summary:
-            lines += [f"{k.replace('_', ' ').capitalize()}: {v}" for k, v in summary.items() if str(v).strip()]
+            lines += [f"{k.replace('_', ' ').capitalize()}: {_as_text(v)}" for k, v in summary.items()
+                      if _as_text(v).strip()]
         else:
             lines.append("No summary was saved: the call ended before the recap.")
         if c.get("resources_sent"):
@@ -134,15 +152,39 @@ def history_text(profile: dict) -> str:
 
 # ---------- plan usage: free calls and day passes ----------
 
+# usage/<hash>.json: {"free_calls_used": n, "bonus": referral calls earned, "plan": 2}.
+# Records without "plan" were created when every user got LEGACY_FREE_CALLS.
+USAGE_PLAN = 2
+
+
+def _usage(phone: str):
+    """(record or None, path). Kept under a hash of the number, outside the profile, so
+    deleting your data doesn't hand out new free calls (disclosed in the privacy policy)."""
+    path = f"usage/{phone_hash(phone)}.json"
+    return _read(path), path
+
+
+def _allowance(usage) -> int:
+    """Free calls this user may have in total: their starting allowance plus
+    referral bonus, capped at FREE_CALLS_MAX (never below the starting allowance)."""
+    if usage is None:
+        return config.FREE_CALLS
+    base = config.FREE_CALLS if usage.get("plan") == USAGE_PLAN else config.LEGACY_FREE_CALLS
+    return max(base, min(config.FREE_CALLS_MAX, base + usage.get("bonus", 0)))
+
+
 def free_calls_used(phone: str) -> int:
-    """Kept under a hash of the number, outside the profile, so deleting your data
-    doesn't hand out new free calls (disclosed in the privacy policy)."""
-    return (_read(f"usage/{phone_hash(phone)}.json") or {}).get("free_calls_used", 0)
+    return (_usage(phone)[0] or {}).get("free_calls_used", 0)
+
+
+def free_calls_left(phone: str) -> int:
+    usage = _usage(phone)[0]
+    return max(0, _allowance(usage) - (usage or {}).get("free_calls_used", 0))
 
 
 def entitlement(phone: str, profile: dict) -> str:
     """'free', 'pass' or 'payment_required' for the next call."""
-    if free_calls_used(phone) < config.FREE_CALLS:
+    if free_calls_left(phone) > 0:
         return "free"
     p = active_pass(profile)
     if p and p.get("calls_used", 0) < config.DAY_PASS_CALLS:
@@ -159,7 +201,10 @@ def active_pass(profile: dict):
 def consume_call(phone: str, kind: str) -> None:
     """Count a call against the free allowance or the day pass once it connects."""
     if kind == "free":
-        _write(f"usage/{phone_hash(phone)}.json", {"free_calls_used": free_calls_used(phone) + 1})
+        usage, path = _usage(phone)
+        usage = usage if usage is not None else {"plan": USAGE_PLAN}
+        usage["free_calls_used"] = usage.get("free_calls_used", 0) + 1
+        _write(path, usage)
         return
     profile = load_profile(phone)
     if kind == "pass" and profile and (p := active_pass(profile)):
@@ -193,6 +238,66 @@ def load_order(order_id: str):
     return _read(f"orders/{order_id}.json") if order_id.replace("_", "").isalnum() else None
 
 
+# ---------- referrals ----------
+
+def referral_code(phone: str) -> str:
+    """Stable 8-letter code for a number. Derived with a keyed hash, so it can be
+    recomputed (to delete its record) but not guessed from the number."""
+    key = (config.SESSION_SECRET or "local-dev").encode()
+    digest = hmac.new(key, f"referral|{phone}".encode(), hashlib.sha256).digest()
+    return base64.b32encode(digest).decode()[:8].lower()
+
+
+def ensure_referral_code(phone: str) -> str:
+    code = referral_code(phone)
+    path = f"referral_codes/{code}.json"
+    if not _read(path):
+        _write(path, {"phone": phone, "created": time.time()})
+    return code
+
+
+def _is_new_user(phone: str) -> bool:
+    return not load_profile(phone) and _usage(phone)[0] is None
+
+
+def record_referral(phone: str, code: str) -> bool:
+    """Remember that a brand-new user arrived through `code`. Ignored for existing
+    users, self-referrals, unknown codes, and anyone already referred once."""
+    if not code or code == referral_code(phone):
+        return False
+    path = f"referrals/{phone_hash(phone)}.json"
+    if _read(path) or not _is_new_user(phone):
+        return False
+    if not (_read(f"referral_codes/{code}.json") or {}).get("phone"):
+        return False
+    _write(path, {"code": code, "at": time.time(), "credited": False})
+    return True
+
+
+def credit_referral(phone: str) -> dict:
+    """After the referred user's first real call, give the referrer their bonus once.
+    Returns {"referrer", "earned", "calls_left"}, or {} when there is nothing to credit."""
+    path = f"referrals/{phone_hash(phone)}.json"
+    rec = _read(path) or {}
+    if not rec.get("code") or rec.get("credited"):
+        return {}
+    referrer = (_read(f"referral_codes/{rec['code']}.json") or {}).get("phone", "")
+    _write(path, {"credited": True, "at": rec.get("at"), "credited_at": time.time()})  # drop the link
+    if not referrer or referrer == phone:
+        return {}
+    usage, usage_path = _usage(referrer)
+    usage = usage if usage is not None else {"plan": USAGE_PLAN}
+    before = _allowance(usage)
+    usage["bonus"] = usage.get("bonus", 0) + config.REFERRAL_BONUS_CALLS
+    _write(usage_path, usage)
+    return {"referrer": referrer, "earned": _allowance(usage) > before,
+            "calls_left": free_calls_left(referrer)}
+
+
+def referral_bonus(phone: str) -> int:
+    return (_usage(phone)[0] or {}).get("bonus", 0)
+
+
 # ---------- consent records (DPDP Act) ----------
 
 def record_consent(phone: str, purposes: list, ip: str, user_agent: str) -> None:
@@ -219,9 +324,15 @@ def delete_user_data(phone: str) -> dict:
     """Erase personal data for a number. Payment ledger entries stay (tax law),
     but they hold only a hash and the last 4 digits of the number."""
     removed = 0
-    for path in [f"profiles/{phone}.json", f"phones/{phone}.json", f"otp/{phone}.json", *_list(f"consents/{phone}/")]:
+    for path in [f"profiles/{phone}.json", f"phones/{phone}.json", f"otp/{phone}.json",
+                 f"referral_codes/{referral_code(phone)}.json", *_list(f"consents/{phone}/")]:
         _delete(path)
         removed += 1
+    # Keep a bare "already referred" marker (no link to the referrer), so deleting
+    # and signing up again can't earn the referrer a second bonus.
+    ref_path = f"referrals/{phone_hash(phone)}.json"
+    if _read(ref_path):
+        _write(ref_path, {"credited": True})
     for path in _list("calls/") + _list("feedback/"):
         rec = _read(path) or {}
         if rec.get("phone") == phone:
@@ -305,8 +416,9 @@ def gemini_spend_this_month() -> float:
 
 # ---------- call requests ----------
 
-def create(profile: dict, kind: str) -> dict:
+def create(profile: dict, kind: str, mode: str = "coaching", interview: dict | None = None) -> dict:
     rec = {"sid": secrets.token_hex(6), "token": secrets.token_urlsafe(16),
+           "mode": mode, "interview": interview or {},
            "name": profile["name"], "email": profile["email"], "phone": profile["phone"],
            "whatsapp": bool(profile.get("whatsapp_opt_in")) and bool(whatsapp.enabled()),
            "allow_review": bool(profile.get("allow_review")),

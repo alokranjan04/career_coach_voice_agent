@@ -1,0 +1,40 @@
+[
+  {
+    "function_declarations": [
+      {
+        "name": "save_interview_report",
+        "description": "Save the mock interview scorecard. Call this ONLY after you have asked your questions and given the candidate their spoken feedback, and BEFORE you say goodbye.",
+        "behavior": "BLOCKING",
+        "parameters": {
+          "type": "OBJECT",
+          "properties": {
+            "target_role": { "type": "STRING", "description": "The role this mock interview was for" },
+            "company": { "type": "STRING", "description": "The company or kind of company, if one was given; else empty" },
+            "questions": {
+              "type": "ARRAY",
+              "description": "Every question you asked, in order, with your assessment of the answer",
+              "items": {
+                "type": "OBJECT",
+                "properties": {
+                  "question": { "type": "STRING", "description": "The question as you asked it" },
+                  "answer_summary": { "type": "STRING", "description": "What the candidate actually said, in one or two sentences. Never invent content they didn't say." },
+                  "score": { "type": "INTEGER", "description": "1 = weak, 2 = below the bar, 3 = acceptable, 4 = strong, 5 = outstanding, for this role and level" },
+                  "went_well": { "type": "STRING", "description": "One specific thing that worked in this answer" },
+                  "improve": { "type": "STRING", "description": "The single most useful fix for this answer" },
+                  "stronger_answer": { "type": "STRING", "description": "How a strong candidate would structure this answer, using the candidate's own experience where possible, in two to four sentences" }
+                },
+                "required": ["question", "answer_summary", "score", "improve"]
+              }
+            },
+            "overall_score": { "type": "INTEGER", "description": "Overall performance from 1 to 5 for this role and level" },
+            "verdict": { "type": "STRING", "description": "Your honest hiring signal: 'Strong yes', 'Yes', 'Maybe' or 'Not yet'" },
+            "strengths": { "type": "STRING", "description": "Two or three strengths across the interview, each tied to a specific answer" },
+            "improvements": { "type": "STRING", "description": "The two or three most important things to fix before the real interview, each with how to fix it" },
+            "practice_next": { "type": "STRING", "description": "What to practise before the next mock interview, e.g. two question types or one story to prepare with numbers" }
+          },
+          "required": ["target_role", "questions", "overall_score", "verdict", "strengths", "improvements"]
+        }
+      }
+    ]
+  }
+]

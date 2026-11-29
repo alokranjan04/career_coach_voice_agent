@@ -3,13 +3,22 @@
   "model": "models/gemini-3.8-live",
   "voice": "Aoede",
   "utc_offset_minutes": 330,
-  "prompt_file": "agent/prompt.md",
-  "tools_file": "agent/tools.json",
+  "modes": {
+    "coaching": {"prompt_file": "agent/prompt.md", "tools_file": "agent/tools.json", "rubric": "coaching"},
+    "interview": {"prompt_file": "agent/interview_prompt.md", "tools_file": "agent/interview_tools.json", "rubric": "interview"}
+  },
   "tools": {
     "save_session_summary": {
       "handler": "save_record",
       "sheet_tab": "Sessions",
       "columns": ["current_situation", "goal", "strengths", "obstacles", "resume_feedback", "next_steps", "follow_up_wanted", "target_role", "skill_gaps", "todays_ask", "answer", "progress_since_last_call"],
+      "ends_call": true,
+      "needs_review_consent": true
+    },
+    "save_interview_report": {
+      "handler": "save_record",
+      "sheet_tab": "Interviews",
+      "columns": ["target_role", "company", "overall_score", "verdict", "strengths", "improvements", "practice_next", "questions"],
       "ends_call": true,
       "needs_review_consent": true
     }

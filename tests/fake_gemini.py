@@ -13,6 +13,23 @@ def audio_part(samples: int = 2400) -> dict:
     return {"inlineData": {"data": base64.b64encode(b"\x10\x00" * samples).decode()}}
 
 
+COACHING_SAVE = {"id": "1", "name": "save_session_summary", "args": {
+    "todays_ask": "Project ideas I can build", "answer": "1. Vendor management and cost optimisation agent",
+    "current_situation": "AI lead", "goal": "Head of AI in 18 months", "target_role": "Head of AI",
+    "obstacles": "visibility", "next_steps": "1. Publish a case study", "follow_up_wanted": "yes"}}
+
+INTERVIEW_SAVE = {"id": "1", "name": "save_interview_report", "args": {
+    "target_role": "Head of AI", "company": "Flipkart", "overall_score": 3, "verdict": "Maybe",
+    "strengths": "Clear story of the McCain GenAI rollout.", "improvements": "Quantify impact in rupees.",
+    "practice_next": "Two stakeholder-conflict stories.",
+    "questions": [
+        {"question": "Walk me through your background.", "answer_summary": "Led a GenAI rollout for 300 planners.",
+         "score": 4, "went_well": "Clear and short.", "improve": "Lead with the business result.",
+         "stronger_answer": "Open with the 40% effort saved, then how you led it."},
+        {"question": "How would you build an AI team from scratch?", "answer_summary": "Hire engineers first.",
+         "score": 2, "improve": "Cover roles, sequencing and how you measure success."}]}}
+
+
 class FakeGemini:
     """Greets, then on the first caller audio saves a summary (unless drop=True,
     in which case it closes the session like a dropped call), then says goodbye.
@@ -21,11 +38,15 @@ class FakeGemini:
     def __init__(self, drop: bool = False):
         self.drop = drop
         self.prompts = []
+        self.tools = []  # tool names offered in each session's setup
         self.server = None
 
     async def handler(self, ws):
         setup = json.loads(await ws.recv())
         self.prompts.append(setup["setup"]["systemInstruction"]["parts"][0]["text"])
+        names = [f["name"] for t in setup["setup"].get("tools", []) for f in t.get("function_declarations", [])]
+        self.tools.append(names)
+        tool_call = INTERVIEW_SAVE if "save_interview_report" in names else COACHING_SAVE
         await ws.send(json.dumps({"setupComplete": {}}))
         usage = {"usageMetadata": {"promptTokenCount": 1000, "responseTokenCount": 100,
                                    "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 800},
@@ -46,10 +67,7 @@ class FakeGemini:
                 await ws.send(json.dumps({"serverContent": {"outputTranscription": {"text": "Got it. Let me recap."},
                                                             "modelTurn": {"parts": [audio_part(800)]}}}))
                 await ws.send(json.dumps({"serverContent": {"inputTranscription": {"text": "Yes, that's right."}}}))
-                await ws.send(json.dumps({"toolCall": {"functionCalls": [{"id": "1", "name": "save_session_summary", "args": {
-                    "todays_ask": "Project ideas I can build", "answer": "1. Vendor management and cost optimisation agent",
-                    "current_situation": "AI lead", "goal": "Head of AI in 18 months", "target_role": "Head of AI",
-                    "obstacles": "visibility", "next_steps": "1. Publish a case study", "follow_up_wanted": "yes"}}]}}))
+                await ws.send(json.dumps({"toolCall": {"functionCalls": [tool_call]}}))
             elif "toolResponse" in m:
                 await ws.send(json.dumps({"serverContent": {"outputTranscription": {"text": "All the best!"},
                                                             "modelTurn": {"parts": [audio_part(1200)]}}}))

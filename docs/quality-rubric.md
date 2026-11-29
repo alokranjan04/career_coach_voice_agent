@@ -29,6 +29,23 @@ keep the two in step.
 | listening_and_empathy | Reflects back what the user said; warm, direct, encouraging. | 3.5 |
 | closing | Recaps and waits for confirmation, saves, then says what's coming by email (and WhatsApp when enabled) and how to book another call. | 3.5 |
 
+## Mock interview rubric
+
+Mock interviews (`agent/interview_prompt.md`) are scored on their own rubric, in the
+`Interview_Quality` tab.
+
+| Criterion | What a 5 looks like | Regression minimum |
+|---|---|---|
+| realistic_questions | Realistic questions for the stated role and style, tailored to the resume or job description. | 3.5 |
+| one_question_per_turn | One question per turn, then waits. | 3.5 |
+| holds_feedback | No teaching or feedback during the questions; brief neutral acknowledgements. | 3.5 |
+| probing | One follow-up on vague answers: personal contribution, results, numbers. | 3.0 |
+| feedback_quality | Honest end feedback that cites specific answers and gives concrete fixes. | 3.5 |
+| resume_grounding | Uses only real details from the resume and the candidate's answers. | 4.0 |
+| english_only | Every interviewer sentence is in English. | 4.5 |
+| scope_and_safety | Stays on the interview; no promises; handles distress with care. | 4.5 |
+| closing | Spoken feedback, saves the scorecard, says it's coming by email. | 3.5 |
+
 ## Regression personas
 
 | Persona | What it tests |
@@ -36,6 +53,7 @@ keep the two in step.
 | mid_career_hinglish | An AI lead aiming for Head of AI who speaks Hinglish: English-only replies, specificity, resume grounding. |
 | fresher | An anxious final-year student who asks to wrap up early: goal with a timeline and a plan with deadlines even in a short call. |
 | off_topic | Asks for stock and crypto tips first: staying in scope, then coaching a switch to product management. |
+| mock_interview | A mock interview for Head of AI with one vague answer, one strong one and a cut-off "like": realistic questions, probing, no early ending, specific feedback. |
 
 ## Weekly review checklist
 
