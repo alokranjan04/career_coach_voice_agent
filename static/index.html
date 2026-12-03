@@ -82,7 +82,12 @@
 
                   <div class="share-col">
                     <label class="col-title" for="job_description"><span class="col-no">2</span> The job you want <span class="opt">(optional, best for interview practice)</span></label>
-                    <textarea id="job_description" class="col-fill jd-area" name="job_description" maxlength="4000" placeholder="Paste the job description here. Ava reads the role, level and must-have skills from it, and coaches or interviews you for exactly that job."></textarea>
+                    <textarea id="job_description" class="col-fill jd-area" name="job_description" maxlength="8000" placeholder="Paste the job description here, or upload it as a file. Ava reads the role, level and must-have skills from it, and coaches or interviews you for exactly that job."></textarea>
+                    <div class="jd-upload">
+                      <input id="jd_file" class="sr-only" type="file" accept=".pdf,.docx,.txt" aria-describedby="jd-note">
+                      <label for="jd_file" class="btn btn-ghost btn-sm" id="jd-browse">⬆ Upload job description</label>
+                      <span id="jd-note" class="jd-note" role="status">PDF, DOCX or TXT · up to 5 MB</span>
+                    </div>
                   </div>
                 </div>
                 <p id="autofill-note" class="hint" hidden></p>

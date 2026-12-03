@@ -559,3 +559,11 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
 }
 .hero-stack > * { grid-area: auto; }
 .start-card #setup-status:empty, .start-card #recaptcha:empty { display: none; }
+
+/* ---------- job description upload ---------- */
+.jd-upload { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.jd-upload .btn { color: var(--ink); cursor: pointer; }
+.jd-upload input:focus-visible + .btn { outline: 3px solid rgba(79, 70, 229, .35); outline-offset: 2px; }
+.jd-note { font-size: 13px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.jd-note.error { color: var(--error); }
+.jd-area.drag { border-color: var(--brand); background: #eef2ff; }

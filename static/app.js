@@ -396,6 +396,52 @@ dz.addEventListener("drop", (e) => {
   showFile();
 });
 
+// ---------- job description file ----------
+// The file's text goes into the box, so the user can check and edit what Ava will read.
+let jdUpload = 0;  // only the latest upload may fill the box
+
+async function readJobDescription(file) {
+  const id = ++jdUpload;
+  const note = (text, isError = false) => setStatus($("jd-note"), text, isError);
+  if (file.size > 5 * 1024 * 1024) return note("That file is too large (max 5 MB).", true);
+  note(`Reading ${file.name}…`);
+  try {
+    const body = new FormData();
+    body.append("file", file);
+    const res = await fetch("/api/jd/parse", { method: "POST", body, credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (id !== jdUpload) return;
+    if (!res.ok) return note(data.error || "Couldn't read that file. Please paste the text instead.", true);
+    $("job_description").value = data.text;
+    $("job_description").scrollTop = 0;
+    $("jd-browse").textContent = "Change file";
+    note(data.truncated ? `✓ ${file.name} · long file: the first part is used, please check it` : `✓ ${file.name} · check the text above`);
+    if (!$("screen-call").hidden) selectMode(currentMode);  // the role question may no longer be needed
+  } catch (_) {
+    if (id === jdUpload) note("Couldn't read that file just now. Please paste the text instead.", true);
+  }
+}
+
+$("jd_file").addEventListener("change", () => {
+  const file = $("jd_file").files[0];
+  $("jd_file").value = "";  // so the same file can be chosen again
+  if (file) readJobDescription(file);
+});
+{
+  const area = $("job_description");
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");  // dragged text still drops normally
+  ["dragenter", "dragover"].forEach((ev) => area.addEventListener(ev, (e) => {
+    if (hasFiles(e)) { e.preventDefault(); area.classList.add("drag"); }
+  }));
+  area.addEventListener("dragleave", () => area.classList.remove("drag"));
+  area.addEventListener("drop", (e) => {
+    area.classList.remove("drag");
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer.files[0]) readJobDescription(e.dataTransfer.files[0]);
+  });
+}
+
 // ---------- call status ----------
 function show(status) {
   const [orb, plain] = MESSAGES[status] || MESSAGES.calling;

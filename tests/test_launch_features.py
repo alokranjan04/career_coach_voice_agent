@@ -398,3 +398,36 @@ def test_study_links_keep_only_links_the_search_backed(monkeypatch):
     links = resources.find_interview_links(["AI ROI measurement", "STAR method"], "Head of AI")
     assert links == {"AI ROI measurement": {"title": "ROI talk", "url": "https://example.com/roi", "kind": "article"}}
     assert resources.find_interview_links([], "x") == {}
+
+
+def test_job_description_upload_returns_its_text(world):
+    import io
+
+    import aiohttp
+    from docx import Document
+
+    async def upload(name=None, data=b""):
+        c = await _client()
+        try:
+            f = aiohttp.FormData()
+            f.add_field("x", "1")
+            if name:
+                f.add_field("file", data, filename=name)
+            r = await c.post("/api/jd/parse", data=f)
+            return r.status, await r.json()
+        finally:
+            await c.close()
+
+    doc, buf = Document(), io.BytesIO()
+    doc.add_paragraph(JD)
+    doc.save(buf)
+    for name, data in (("jd.txt", JD.encode()), ("jd.docx", buf.getvalue())):
+        status, body = run(upload(name, data))
+        assert status == 200 and body == {"text": JD, "truncated": False}, name
+
+    status, body = run(upload("long.txt", b"Own the roadmap. " * 800))
+    assert status == 200 and body["truncated"] and len(body["text"]) == config.MAX_JOB_DESCRIPTION_CHARS
+    assert run(upload("jd.png", b"x" * 500))[0] == 422
+    assert run(upload("jd.pdf", b"%PDF broken"))[0] == 422
+    assert run(upload())[0] == 400
+    assert world.db == {}  # nothing stored

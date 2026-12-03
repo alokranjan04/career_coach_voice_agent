@@ -7,6 +7,7 @@ User API (the verified-phone cookie comes from OTP sign-in):
   POST /api/verify               exchange a Firebase ID token for the verified-phone cookie
   POST /api/logout
   POST /api/resume/parse         resume file → name, email and phone found in it (nothing stored)
+  POST /api/jd/parse             job description file → its text, for the box on the page (nothing stored)
   POST /api/call                 form + resume → consent record → entitlement → Vobiz call,
                                  or with schedule_at: a booking for later (agent/scheduling.py)
   POST /api/schedule/cancel      cancel this number's booked call
@@ -93,7 +94,7 @@ def _attribution(raw, request: web.Request) -> dict:
 
 def _job_description(form) -> str:
     """Optional job description for either mode ("iv_jd" is the older field name)."""
-    return _clean_text(form.get("job_description") or form.get("iv_jd"), 4000)
+    return _clean_text(form.get("job_description") or form.get("iv_jd"), config.MAX_JOB_DESCRIPTION_CHARS)
 
 
 def _interview_fields(form) -> tuple:
@@ -288,6 +289,24 @@ async def parse_resume(request: web.Request) -> web.Response:
         return _error("Please choose a resume file.")
     found = extract_contacts(text)
     return web.json_response({**found, "phone": found["phone"][2:]})  # 10 digits, as typed on the form
+
+
+async def parse_job_description(request: web.Request) -> web.Response:
+    """Text of an uploaded job description, which the page puts in the box for the
+    user to check and edit. Nothing is stored."""
+    try:
+        form = await request.post()
+        upload = form.get("file")
+        if not (isinstance(upload, web.FileField) and upload.filename):
+            return _error("Please choose a job description file.")
+        text = await asyncio.to_thread(lambda: extract_text(upload.filename, upload.file.read()))
+    except web.HTTPRequestEntityTooLarge:
+        return _error("That file is too large (max 5 MB).", 413)
+    except ResumeError as e:
+        return _error(str(e), 422)
+    limit = config.MAX_JOB_DESCRIPTION_CHARS
+    text = _clean_text(text, limit + 1)
+    return web.json_response({"text": text[:limit], "truncated": len(text) > limit})
 
 
 class CallRefused(Exception):
@@ -868,6 +887,7 @@ def make_app() -> web.Application:
     app.router.add_post("/otp/hangup", otp_hangup)
     app.router.add_post("/api/logout", logout)
     app.router.add_post("/api/resume/parse", parse_resume)
+    app.router.add_post("/api/jd/parse", parse_job_description)
     app.router.add_post("/api/call", request_call)
     app.router.add_post("/api/schedule/cancel", cancel_schedule)
     app.router.add_post("/internal/scheduled/{id}", run_booking)

@@ -134,6 +134,7 @@ def mask_email(email: str) -> str:
 
 # A pasted job description shorter than this is too thin to stand in for the role.
 MIN_JOB_DESCRIPTION_CHARS = 150
+MAX_JOB_DESCRIPTION_CHARS = 8000
 
 _PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
 
