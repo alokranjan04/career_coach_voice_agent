@@ -215,6 +215,23 @@ def consume_call(phone: str, kind: str) -> None:
         save_profile(profile)
 
 
+def refund_call(phone: str, kind: str) -> bool:
+    """Undo consume_call for a call that dropped before it really started.
+    True if a free call or day-pass call was given back."""
+    if kind == "free":
+        usage, path = _usage(phone)
+        if usage and usage.get("free_calls_used", 0) > 0:
+            usage["free_calls_used"] -= 1
+            _write(path, usage)
+            return True
+        return False
+    profile = load_profile(phone)
+    if kind == "pass" and profile and (p := active_pass(profile)) and p.get("calls_used", 0) > 0:
+        p["calls_used"] -= 1
+        save_profile(profile)
+        return True
+    return False
+
 def grant_day_pass(phone: str, order_id: str, payment_id: str, amount_paise: int) -> bool:
     """Idempotent: the checkout callback and the webhook may both report the payment."""
     if _read(f"payments/{payment_id}.json"):

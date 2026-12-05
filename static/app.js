@@ -40,6 +40,7 @@ function showPanel(name) {
   $("otp").hidden = name !== "otp";
   $("pay").hidden = name !== "pay";
   $("booked").hidden = name !== "booked";
+  $("verified-panel").hidden = name !== "verified";
 }
 
 // ---------- booking a call for later ----------
@@ -608,12 +609,31 @@ $("otp-verify").addEventListener("click", async () => {
     await confirmCode(code);
     session = await getSession();
     renderSession();
-    showPanel("form");
-    await requestCall();  // verified: place the call straight away
+    // Don't ring straight away: the code call may still be on the line, and a second
+    // call arriving mid-call confuses people. They start Ava's call when they're ready.
+    $("verified-number").textContent = session.phone;
+    $("call-now").querySelector(".btn-label").textContent = startLabel();
+    $("call-now-hint").hidden = Boolean(Number($("schedule_at").value));  // booking, not calling now
+    setStatus($("verified-status"), "");
+    showPanel("verified");
+    $("call-now").focus();
   } catch (err) {
     setStatus($("otp-status"), friendlyOtpError(err), true);
   } finally {
     busy($("otp-verify"), false);
+  }
+});
+
+$("call-now").addEventListener("click", async () => {
+  busy($("call-now"), true);
+  try {
+    showPanel("form");
+    await requestCall();
+  } catch (err) {
+    showPanel("form");
+    setStatus($("setup-status"), friendlyOtpError(err), true);
+  } finally {
+    busy($("call-now"), false);
   }
 });
 

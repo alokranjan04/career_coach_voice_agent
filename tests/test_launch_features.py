@@ -431,3 +431,73 @@ def test_job_description_upload_returns_its_text(world):
     assert run(upload("jd.pdf", b"%PDF broken"))[0] == 422
     assert run(upload())[0] == 400
     assert world.db == {}  # nothing stored
+
+
+# ---------- notes for a call that ended before Ava saved them ----------
+
+def test_dropped_interview_call_still_gets_notes_written_from_the_transcript(world, monkeypatch):
+    from agent import recovery
+    monkeypatch.setattr(config, "MIN_COUNTED_CALL_SECS", 0)
+    monkeypatch.setattr(recovery, "caller_turns", lambda transcript: 3)  # a real conversation
+    asked = []
+    monkeypatch.setattr(recovery, "notes_from_transcript", lambda t, mode, *a: asked.append((t, mode)) or {
+        "target_role": "SDET", "strengths": "Clear on Karate and CI/CD.",
+        "questions": [{"question": "How do you validate REST API responses?",
+                       "answer_summary": "Not answered: the call ended here", "assessment": "Didn't know yet",
+                       "model_answer": "Start with schema checks, then...", "learn_topic": "API contract testing"}]})
+
+    async def go():
+        async with FakeGemini(drop=True) as url:
+            monkeypatch.setattr(config, "GEMINI_WS_URL", url)
+            c = await _client(verified_cookie(PHONE))
+            try:
+                r = await c.post("/api/call", data=form(mode="interview", iv_role="SDET"))
+                assert r.status == 200, await r.text()
+                await run_phone_leg(c, world.placed[-1][1], seconds=1.0)
+            finally:
+                await c.close()
+    run(go())
+    assert asked and asked[0][1] == "interview" and "Caller: I want to lead AI teams" in asked[0][0]
+    to, subject, body = world.mails[-1]
+    assert subject == "Your interview practice notes"
+    assert "Your call ended before Ava could wrap up" in body
+    assert "How do you validate REST API responses?" in body and "A great answer: Start with schema" in body
+    assert any(t == "Interviews" for t, _ in world.rows)  # the usual Sheet row too
+    sid = world.placed[-1][1].split("sid=")[1].split("&")[0]
+    assert store.load(sid)["status"] == "completed"
+
+
+def test_a_call_with_no_real_conversation_gets_no_made_up_notes(world, monkeypatch):
+    from agent import recovery
+    monkeypatch.setattr(config, "MIN_COUNTED_CALL_SECS", 0)
+    called = []
+    monkeypatch.setattr(recovery, "notes_from_transcript", lambda *a: called.append(a) or {"goal": "x"})
+
+    async def go():
+        async with FakeGemini(drop=True) as url:
+            monkeypatch.setattr(config, "GEMINI_WS_URL", url)
+            c = await _client(verified_cookie(PHONE))
+            try:
+                assert (await c.post("/api/call", data=form())).status == 200
+                await run_phone_leg(c, world.placed[-1][1], seconds=1.0)
+            finally:
+                await c.close()
+    run(go())
+    assert called == [] and world.mails == []  # one caller line isn't a conversation
+
+
+def test_recovered_notes_keep_only_the_tools_fields(monkeypatch):
+    from agent import recovery
+
+    class Resp:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"usageMetadata": {}, "candidates": [{"content": {"parts": [{"text": json.dumps(
+                {"target_role": "SDET", "questions": [], "made_up_field": "x"})}]}}]}
+    sent = []
+    monkeypatch.setattr(recovery.requests, "post", lambda url, **kw: sent.append(kw) or Resp())
+    notes = recovery.notes_from_transcript("Coach: Hi\nCaller: Hello", "interview", "resume", "jd")
+    assert notes == {"target_role": "SDET", "questions": []}
+    prompt = sent[0]["json"]["contents"][0]["parts"][0]["text"]
+    assert "Never invent" in prompt and '"answer_summary"' in prompt and "Caller: Hello" in prompt
+    assert recovery.caller_turns(["Coach: Hi", "Caller: Yes, yes.", "Caller: b?n", "Caller: My name is Amrita"]) == 2

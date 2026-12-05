@@ -83,6 +83,8 @@ FREE_CALLS_MAX = int(env("FREE_CALLS_MAX", "3"))
 LEGACY_FREE_CALLS = 3
 REFERRAL_BONUS_CALLS = int(env("REFERRAL_BONUS_CALLS", "1"))
 REFERRAL_MIN_SECS = int(env("REFERRAL_MIN_SECS", "120"))  # the friend's call must be a real one
+# A call that drops sooner than this, with nothing saved, gives the free call or pass call back.
+MIN_COUNTED_CALL_SECS = int(env("MIN_COUNTED_CALL_SECS", "60"))
 DAY_PASS_PAISE = int(env("DAY_PASS_PAISE", "49900"))  # ₹499
 DAY_PASS_CALLS = int(env("DAY_PASS_CALLS", "3"))
 DAY_PASS_HOURS = int(env("DAY_PASS_HOURS", "24"))

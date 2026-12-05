@@ -21,8 +21,8 @@ from datetime import datetime
 import websockets
 from aiohttp import WSMsgType, web
 
-from agent import (config, costs, integrations, obs, quality, resources, store, telephony,
-                   tools, vobiz_api, whatsapp)
+from agent import (config, costs, integrations, obs, quality, recovery, resources, store,
+                   telephony, tools, vobiz_api, whatsapp)
 
 GREETING_GUARD_MAX_SECS = 20   # release caller audio even if the greeting never completes
 POST_SAVE_MAX_SECS = 30        # hang up even if the goodbye never arrives
@@ -58,6 +58,7 @@ class Call:
         self.agent_play_end = 0.0        # wall time when queued agent audio finishes
         self.tools_done: set = set()
         self.summary: dict = {}
+        self.recovered = False           # notes written from the transcript after the call
         self.usage = costs.Usage()
 
     def log(self, msg: str, event: str = "call_log", severity: str = "INFO", **fields) -> None:
@@ -320,6 +321,8 @@ def _summary_email(call: Call, resources_text: str) -> str:
                 ("Biggest gaps to close", "skill_gaps"), ("What's holding you back", "obstacles")]
     body = [f"Hi {call.name},", "",
             "Thanks for your call with Ava, your AI career coach. Here's what you discussed today.", ""]
+    if getattr(call, "recovered", False):
+        body += ["Your call ended before Ava could wrap up, so this summary was written from your conversation.", ""]
     for title, key in sections:
         if str(sm.get(key, "")).strip():
             body += [title.upper(), str(sm[key]).strip(), ""]
@@ -361,6 +364,9 @@ def _interview_email(call: Call, links: dict | None = None) -> str:
     body = [f"Hi {call.name},", "",
             f"Great work in your interview practice with Ava{f' for {role}' if role else ''}"
             f"{f' at {company}' if company else ''}. Here are your notes, so you walk in prepared.", ""]
+    if getattr(call, "recovered", False):
+        body += ["Your call ended before Ava could wrap up, so these notes were written from your "
+                 "conversation. Questions you didn't get to answer still have a model answer below.", ""]
     if _text(r.get("confidence_note")):
         body += [f"💪 {_text(r['confidence_note'])}", ""]
     for title, key in (("What you did well", "strengths"), ("Practise these before the real interview", "practice_next"),
@@ -422,6 +428,24 @@ def _after_call(call: Call) -> None:
     # keepCallAlive keeps the line open after the stream; end it explicitly.
     _step(call, "hangup", vobiz_api.hangup, call.call_uuid)
     text = "\n".join(call.transcript) or "(empty)"
+    # Picked up and dropped straight away (often while still on the code call): don't
+    # charge it, so the user isn't sent to the payment screen for a call they never had.
+    if duration < config.MIN_COUNTED_CALL_SECS and not call.summary:
+        if _step(call, "refund", store.refund_call, call.phone, call.entitlement):
+            call.log(f"call too short to count ({duration}s): {call.entitlement} call given back",
+                     event="call_refunded", duration_secs=duration, entitlement=call.entitlement)
+
+    # The call ended before Ava saved the notes (line dropped, caller hung up) but there
+    # was a real conversation: write them from the transcript, so the email still goes out.
+    if (not call.summary and duration >= config.MIN_COUNTED_CALL_SECS and config.GEMINI_API_KEY
+            and recovery.caller_turns(call.transcript) >= 2):
+        notes = _step(call, "recover_notes", recovery.notes_from_transcript, text, call.mode,
+                      call.resume, call.job_description, call.usage)
+        if notes:
+            call.summary, call.recovered = notes, True
+            tool = recovery.save_tool(call.mode)["name"]
+            _step(call, "recovered_row", tools.save_record, tool, tools.spec_for(tool), call, notes)
+            call.log("notes written from the transcript", event="notes_recovered", mode=call.mode)
 
     found, wa_sid, wa_cost = {}, "", 0.0
     if call.summary and call.mode == "interview":
@@ -489,7 +513,7 @@ def _after_call(call: Call) -> None:
     total = round(sum(cost.values()), 2)
     call.log(f"call ended after {duration}s ({call.end_reason}), cost ₹{total}", event="call_ended",
              duration_secs=duration, end_reason=call.end_reason, saved=bool(call.summary),
-             entitlement=call.entitlement, cost_inr=total, cost_breakdown_inr=cost,
+             recovered=call.recovered, entitlement=call.entitlement, cost_inr=total, cost_breakdown_inr=cost,
              vobiz_cost_source=vobiz_source, tokens=call.usage.tokens(),
              quality_overall=(q or {}).get("overall"))
 

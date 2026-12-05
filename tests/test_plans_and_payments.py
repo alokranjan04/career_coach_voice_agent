@@ -27,8 +27,11 @@ def _sig(secret: str, msg: bytes) -> str:
     return hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
 
 
-def _use_free_calls(world, monkeypatch, n: int):
-    """Place and connect n calls, then try one more: returns (status, body) of that one."""
+def _use_free_calls(world, monkeypatch, n: int, min_secs: int = 0):
+    """Place and connect n short calls, then try one more: returns (status, body) of that one.
+    min_secs is MIN_COUNTED_CALL_SECS: 0 makes even these short calls count."""
+    monkeypatch.setattr(config, "MIN_COUNTED_CALL_SECS", min_secs)
+
     async def go():
         async with FakeGemini(drop=True) as url:
             monkeypatch.setattr(config, "GEMINI_WS_URL", url)
@@ -51,6 +54,23 @@ def test_new_user_gets_one_free_call_then_payment_required(world, monkeypatch):
     assert config.FREE_CALLS == 1
     assert status == 402 and body["payment_required"] and "Invite a friend" in body["error"]
     assert store.free_calls_used(PHONE) == 1 and store.free_calls_left(PHONE) == 0
+
+
+def test_a_call_dropped_in_the_first_minute_gives_the_free_call_back(world, monkeypatch):
+    # Picked up (say, while still on the code call) and hung up within seconds, nothing saved:
+    # the free call comes back, so the next request places a call instead of asking for payment.
+    status, body = _use_free_calls(world, monkeypatch, 1, min_secs=60)
+    assert status == 200, body
+
+
+def test_refund_gives_back_a_free_call_or_a_day_pass_call(world):
+    store.consume_call(PHONE, "free")
+    assert store.refund_call(PHONE, "free") and store.free_calls_left(PHONE) == 1
+    assert not store.refund_call(PHONE, "free")  # never below zero
+    store.save_profile({"phone": PHONE, "passes": [{"expires_at": 4e9, "calls_used": 1}]})
+    assert store.refund_call(PHONE, "pass")
+    assert store.load_profile(PHONE)["passes"][0]["calls_used"] == 0
+    assert not store.refund_call(PHONE, "pass")
 
 
 def test_users_from_the_three_free_calls_offer_keep_them(world, monkeypatch):

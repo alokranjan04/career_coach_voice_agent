@@ -192,11 +192,22 @@
             <div id="otp" class="panel" hidden>
               <div class="panel-icon" aria-hidden="true">🔐</div>
               <h3>Verify your number</h3>
-              <p>We're calling <b id="otp-number"></b> now. Answer the call and note the 6-digit code Ava reads out.</p>
+              <p>We're calling <b id="otp-number"></b> now. Answer, note the 6-digit code, then hang up and type it here.</p>
               <input id="otp-code" class="otp-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\d{6}" aria-label="6-digit code" placeholder="••••••">
-              <button id="otp-verify" type="button" class="btn btn-primary btn-block">Verify and call me</button>
+              <button id="otp-verify" type="button" class="btn btn-primary btn-block">Verify my number</button>
               <button id="otp-cancel" type="button" class="btn btn-link">Change number</button>
               <p id="otp-status" class="status" role="status"></p>
+            </div>
+
+            <div id="verified-panel" class="panel" hidden>
+              <div class="panel-icon" aria-hidden="true">✅</div>
+              <h3>Number verified</h3>
+              <p><b id="verified-number"></b> is verified. If the code call is still on, hang it up first.</p>
+              <p id="call-now-hint">When you tap the button, Ava calls you from <strong>+91 80654 81243</strong> within a few seconds.</p>
+              <button id="call-now" type="button" class="btn btn-primary btn-block btn-lg">
+                <span class="btn-label">📞 Call me now</span><span class="spinner" aria-hidden="true"></span>
+              </button>
+              <p id="verified-status" class="status" role="status"></p>
             </div>
 
             <div id="booked" class="panel" hidden>
