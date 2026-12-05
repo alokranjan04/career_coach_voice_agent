@@ -14,7 +14,7 @@
   <header class="site-header">
     <div class="wrap header-inner">
       <a class="brand" href="/" aria-label="Tell Your Journey home"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">Tell Your Journey · Admin</span></a>
-      <nav class="nav" aria-label="Admin"><a href="#users" data-tab="users">Users</a><a href="#feedback" data-tab="feedback">Feedback</a></nav>
+      <nav class="nav" aria-label="Admin"><a href="#users" data-tab="users">Users</a><a href="#analytics" data-tab="analytics">Analytics</a><a href="#feedback" data-tab="feedback">Feedback</a></nav>
       <button id="refresh" type="button" class="btn btn-ghost btn-sm" hidden>↻ Refresh</button>
     </div>
   </header>
@@ -52,7 +52,7 @@
           <input id="search" type="search" placeholder="Search name, number or email" aria-label="Search users">
         </div>
         <div class="table-wrap"><table class="admin-table" id="users-table">
-          <thead><tr><th>Name</th><th>Number</th><th>Email</th><th>Source</th><th>Calls</th><th>Last call</th><th>Team review</th><th>Resume</th></tr></thead>
+          <thead><tr><th>Name</th><th>Number</th><th>Email</th><th>Source</th><th>City</th><th>Calls</th><th>Last call</th><th>Team review</th><th>Resume</th></tr></thead>
           <tbody></tbody>
         </table></div>
         <p id="users-empty" class="muted" hidden>No users yet.</p>
@@ -66,6 +66,32 @@
           <div id="d-calls"></div>
           <h3>Feedback from this user</h3>
           <div id="d-feedback"></div>
+        </div>
+      </section>
+
+      <section id="analytics-tab" class="admin-section" hidden>
+        <div class="admin-bar">
+          <h2>Website visits</h2>
+          <select id="an-days" aria-label="Period">
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="90">Last 90 days</option>
+          </select>
+        </div>
+        <p class="muted an-note">Visitors are people, counted once a day per browser. Bots and your own visits aren't counted. Location is approximate, from Google's network. Counting started on 5 Dec 2026.</p>
+        <p id="an-status" class="status" role="status"></p>
+        <div id="an-body" hidden>
+          <div class="stat-grid" id="an-stats"></div>
+          <div class="page-card an-chart-card">
+            <h3>Visitors per day</h3>
+            <div class="an-chart" id="an-chart"></div>
+            <details class="an-table-view"><summary>Show as a table</summary>
+              <div class="table-wrap"><table class="admin-table static" id="an-days-table">
+                <thead><tr><th>Date</th><th>Visitors</th><th>Page views</th><th>Signups</th></tr></thead><tbody></tbody>
+              </table></div>
+            </details>
+          </div>
+          <div class="an-grid" id="an-breakdowns"></div>
         </div>
       </section>
 
@@ -111,10 +137,10 @@
       const s = await getSession();
       if (!s.phone) { $("login").hidden = false; return; }
       if (!s.is_admin) {
+        // Another number is verified on this device: let them sign in with the admin number.
         $("login").hidden = false;
-        $("send").hidden = true;
-        $("phone").closest(".field").hidden = true;
-        status(`${s.phone} is verified on this device but isn't an admin number.`, true);
+        status(`${s.phone} is verified on this device but isn't an admin number. Enter your admin number to sign in with it.`, true);
+        $("phone").focus();
         return;
       }
       await load();
@@ -147,7 +173,8 @@
       renderSources();
       renderUsers();
       renderFeedback();
-      showTab(location.hash === "#feedback" ? "feedback" : "users");
+      showTab(["#feedback", "#analytics"].includes(location.hash) ? location.hash.slice(1) : "users");
+      if (analytics) loadAnalytics();  // refresh
     }
 
     function renderStats() {
@@ -175,6 +202,7 @@
       $("users-table").tBodies[0].replaceChildren(...rows.map((u) => el("tr", { tabindex: "0", onclick: () => openUser(u.phone), onkeydown: (e) => e.key === "Enter" && openUser(u.phone) },
         el("td", {}, u.name || el("span", { class: "muted" }, "(no call yet)")), el("td", {}, fmtPhone(u.phone)), el("td", {}, u.email),
         el("td", {}, u.source, u.heard_from ? el("span", { class: "muted" }, ` · ${data.heard_from_labels[u.heard_from] || u.heard_from}`) : null),
+        el("td", {}, u.city || el("span", { class: "muted" }, "—")),
         el("td", {}, u.interviews ? `${u.calls} (${u.interviews} interview${u.interviews === 1 ? "" : "s"})` : u.calls),
         el("td", {}, u.last_call || "—"),
         el("td", {}, el("span", { class: u.allow_review ? "pill ok" : "pill" }, u.allow_review ? "Allowed" : "Not allowed")),
@@ -242,14 +270,136 @@
       return typeof v === "object" && v ? JSON.stringify(v) : String(v);
     }
 
+    // ---------- analytics ----------
+    const regionName = (() => { try { return new Intl.DisplayNames(["en"], { type: "region" }); } catch (_) { return null; } })();
+    const country = (code) => (code && code.length === 2 && regionName?.of(code)) || code;
+    const dayLabel = (iso) => new Date(`${iso}T00:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+    const istDay = (t) => new Date(t * 1000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const SVG = "http://www.w3.org/2000/svg";
+    function svg(tag, attrs = {}) {
+      const n = document.createElementNS(SVG, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      return n;
+    }
+    const niceMax = (v) => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 2.5, 5, 10].map((m) => m * p).find((m) => m >= v); };
+    let analytics = null;
+
+    async function loadAnalytics() {
+      $("an-status").textContent = "Loading…";
+      $("an-status").classList.remove("error");
+      const res = await fetch(`/api/admin/analytics?days=${$("an-days").value}`, { credentials: "same-origin", cache: "no-store" });
+      if (!res.ok) { $("an-status").textContent = (await res.json().catch(() => ({}))).error || "Couldn't load analytics."; $("an-status").classList.add("error"); return; }
+      analytics = await res.json();
+      $("an-status").textContent = "";
+      $("an-body").hidden = false;
+      renderAnalytics();
+    }
+
+    function renderAnalytics() {
+      const a = analytics;
+      const inRange = new Set(a.days.map((d) => d.date));
+      const signups = {};
+      for (const u of data?.users || []) {
+        if (!u.verified_at) continue;
+        const d = istDay(u.verified_at);
+        if (inRange.has(d)) signups[d] = (signups[d] || 0) + 1;
+      }
+      const totalSignups = Object.values(signups).reduce((n, v) => n + v, 0);
+      const tiles = [
+        ["Visitors", a.visitors, `${a.days.length} days`],
+        ["Page views", a.views, a.visitors ? `${(a.views / a.visitors).toFixed(1)} per visitor` : "—"],
+        ["Returning", a.returning, a.visitors ? `${Math.round((100 * a.returning) / a.visitors)}% of visitors` : "—"],
+        ["Signups", totalSignups, "verified their number"],
+        ["Visitor → signup", a.visitors ? `${((100 * totalSignups) / a.visitors).toFixed(1)}%` : "—", "of visitors signed up"],
+      ];
+      $("an-stats").replaceChildren(...tiles.map(([label, value, sub]) =>
+        el("div", { class: "stat" }, el("span", { class: "stat-label" }, label), el("span", { class: "stat-value" }, value ?? 0), el("span", { class: "stat-sub" }, sub))));
+      drawChart(a.days, signups);
+      $("an-days-table").tBodies[0].replaceChildren(...[...a.days].reverse().map((d) =>
+        el("tr", {}, el("td", {}, dayLabel(d.date)), el("td", {}, d.visitors), el("td", {}, d.views), el("td", {}, signups[d.date] || 0))));
+      const blocks = [
+        ["Cities", a.cities, (k) => k === "Unknown" ? "Unknown" : k.replace(/, ([A-Z]{2})$/, (_, c) => `, ${country(c)}`)],
+        ["Countries", a.countries, country],
+        ["How they arrived", a.sources, (k) => k === "direct" ? "Direct, WhatsApp or apps" : k],
+        ["Pages", a.pages, (k) => k === "/" ? "Home" : k],
+        ["Devices", a.devices, (k) => k],
+        ["Time of day (IST)", a.hours, (k) => `${k}:00–${k}:59`],
+      ];
+      $("an-breakdowns").replaceChildren(...blocks.map(([title, rows, label]) => breakdown(title, rows, label)));
+    }
+
+    // One breakdown: name, count and share of the total, with a thin bar for the share.
+    function breakdown(title, rows, label) {
+      const total = rows.reduce((n, r) => n + r.count, 0);
+      const shown = title.startsWith("Time of day") ? rows : rows.slice(0, 12);
+      return el("div", { class: "page-card an-block" }, el("h3", {}, title),
+        shown.length ? el("table", { class: "an-list" }, el("tbody", {}, shown.map((r) => {
+          const share = total ? r.count / total : 0;
+          return el("tr", {},
+            el("td", { class: "an-key" }, label(r.key) || r.key, el("span", { class: "an-bar", style: `width:${Math.max(2, share * 100)}%` })),
+            el("td", { class: "an-num" }, r.count), el("td", { class: "an-num muted" }, `${Math.round(share * 100)}%`));
+        }))) : el("p", { class: "muted" }, "No visits yet."),
+        rows.length > shown.length ? el("p", { class: "muted an-more" }, `+ ${rows.length - shown.length} more`) : null);
+    }
+
+    function drawChart(days, signups) {
+      const box = $("an-chart");
+      const W = 760, H = 220, L = 34, R = 8, T = 10, B = 26;
+      const top = niceMax(Math.max(1, ...days.map((d) => d.visitors)));
+      const step = (W - L - R) / days.length;
+      const bw = Math.max(2, Math.min(22, step - 2));  // ≥2px gap between bars
+      const y = (v) => T + (H - T - B) * (1 - v / top);
+      const chart = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Visitors per day" });
+      for (const v of [0, top / 2, top]) {
+        chart.append(svg("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: v ? "an-grid-line" : "an-axis" }));
+        const t = svg("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end", class: "an-tick" });
+        t.textContent = Number.isInteger(v) ? v : v.toFixed(1);
+        chart.append(t);
+      }
+      const tip = el("div", { class: "an-tip", hidden: "" });
+      days.forEach((d, i) => {
+        const x = L + i * step + (step - bw) / 2, h = (H - T - B) * (d.visitors / top), r = Math.min(4, bw / 2, h);
+        const base = H - B;
+        if (h > 0) {
+          chart.append(svg("path", { class: "an-bar-mark", "data-i": i,
+            d: `M${x},${base} V${base - h + r} Q${x},${base - h} ${x + r},${base - h} H${x + bw - r} Q${x + bw},${base - h} ${x + bw},${base - h + r} V${base} Z` }));
+        }
+        const hit = svg("rect", { x: L + i * step, y: T, width: step, height: H - T - B, class: "an-hit" });
+        const show = () => {
+          chart.querySelectorAll(".an-bar-mark").forEach((b) => b.classList.toggle("dim", b.dataset.i !== String(i)));
+          tip.replaceChildren(el("b", {}, dayLabel(d.date)), el("span", {}, `${d.visitors} visitor${d.visitors === 1 ? "" : "s"}`),
+            el("span", {}, `${d.views} page view${d.views === 1 ? "" : "s"}`), el("span", {}, `${signups[d.date] || 0} signup${signups[d.date] === 1 ? "" : "s"}`));
+          tip.hidden = false;
+          const px = ((L + (i + 0.5) * step) / W) * box.clientWidth;
+          tip.style.left = `${Math.min(Math.max(px, 70), box.clientWidth - 70)}px`;
+        };
+        hit.addEventListener("mouseenter", show);
+        hit.addEventListener("click", show);
+        chart.append(hit);
+      });
+      chart.addEventListener("mouseleave", () => { tip.hidden = true; chart.querySelectorAll(".an-bar-mark").forEach((b) => b.classList.remove("dim")); });
+      const every = Math.ceil(days.length / 7);
+      days.forEach((d, i) => {
+        if (i % every && i !== days.length - 1) return;
+        const t = svg("text", { x: L + (i + 0.5) * step, y: H - 8, "text-anchor": "middle", class: "an-tick" });
+        t.textContent = dayLabel(d.date);
+        chart.append(t);
+      });
+      box.replaceChildren(chart, tip);
+    }
+
     function showTab(name) {
       $("users-tab").hidden = name !== "users";
       $("feedback-tab").hidden = name !== "feedback";
+      $("analytics-tab").hidden = name !== "analytics";
+      $("stats").hidden = name === "analytics";  // user counts belong to the other tabs
+      if (name === "analytics" && !analytics) loadAnalytics();
       document.querySelectorAll("[data-tab]").forEach((a) => a.classList.toggle("active", a.dataset.tab === name));
     }
     document.querySelectorAll("[data-tab]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); history.replaceState(null, "", `#${a.dataset.tab}`); showTab(a.dataset.tab); }));
     $("search").addEventListener("input", renderUsers);
     $("fb-filter").addEventListener("change", renderFeedback);
+    $("an-days").addEventListener("change", loadAnalytics);
     $("d-close").addEventListener("click", () => { $("detail").hidden = true; });
     $("refresh").addEventListener("click", load);
 

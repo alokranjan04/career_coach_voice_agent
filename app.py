@@ -20,6 +20,7 @@ User API (the verified-phone cookie comes from OTP sign-in):
 Admin API (verified number listed in ADMIN_PHONES):
   GET  /api/admin/overview       counts, users and feedback
   GET  /api/admin/user/{phone}   one user; resume and transcripts only if they allowed team review
+  GET  /api/admin/analytics      website visits per day, by city, source, page, device (?days=7|30|90)
 Webhooks: POST /answer, /hangup (Vobiz) · POST /api/razorpay/webhook
 Scheduled (Cloud Scheduler, OIDC-authenticated): POST /internal/cron/{hourly,daily,weekly}
 Booked calls (Cloud Tasks, same OIDC identity): POST /internal/scheduled/{id}
@@ -35,7 +36,7 @@ from datetime import datetime
 
 from aiohttp import web
 
-from agent import admin, attribution, auth, config, scheduling, integrations, obs, otp, payments, quality, store, telephony, vobiz_api
+from agent import admin, analytics, attribution, auth, config, scheduling, integrations, obs, otp, payments, quality, store, telephony, vobiz_api
 from agent import whatsapp as wa
 from agent.pipeline import call_handler, check_balances
 from agent.resume import ResumeError, extract_contacts, extract_text, indian_mobile
@@ -231,6 +232,7 @@ async def otp_verify(request: web.Request) -> web.Response:
     if not phone:
         return _error("Please enter a valid 10-digit Indian mobile number.")
     source = _attribution(body.get("attribution"), request)
+    source.update(analytics.place(request.headers))  # approximate city of a new signup
     try:
         first = await asyncio.to_thread(otp.verify, phone, str(body.get("code", "")), source)
     except otp.OtpError as e:
@@ -748,6 +750,37 @@ def _step_safe(fn, *args) -> None:
         obs.log("sheet_write_failed", repr(e), severity="WARNING")
 
 
+# ---------- website analytics ----------
+
+_VISIT_TIMES: dict = {}  # IP -> recent page-view times, in memory only: a flood guard
+
+
+async def visit(request: web.Request) -> web.Response:
+    """A page view from static/visit.js. Always 204: analytics never gets in a visitor's way."""
+    done = web.Response(status=204)
+    if (request.content_length or 0) > 2000:
+        return done
+    try:
+        body = await request.json()
+    except ValueError:
+        return done
+    if not isinstance(body, dict) or admin.is_admin(auth.verified_phone(request)):
+        return done  # the admin's own visits aren't counted
+    ip, now = _client_ip(request), time.time()
+    recent = [t for t in _VISIT_TIMES.get(ip, []) if now - t < 60]
+    if len(recent) >= 30:
+        return done
+    if len(_VISIT_TIMES) > 5000:
+        _VISIT_TIMES.clear()
+    _VISIT_TIMES[ip] = recent + [now]
+    try:
+        await asyncio.to_thread(analytics.record, body, request.headers.get("User-Agent", ""),
+                                request.headers, _own_host(request))
+    except Exception as e:
+        obs.log("visit_failed", f"page view not counted: {e!r}", severity="WARNING")
+    return done
+
+
 # ---------- admin ----------
 
 def _admin_phone(request: web.Request) -> str:
@@ -763,6 +796,14 @@ async def admin_overview(request: web.Request) -> web.Response:
     obs.log("admin_view", "admin opened the overview", admin_last4=who[-4:])
     return web.json_response({**data, "issue_labels": FEEDBACK_ISSUES, "expectations": EXPECTATIONS,
                               "heard_from_labels": attribution.HEARD_FROM})
+
+
+async def admin_analytics(request: web.Request) -> web.Response:
+    if not _admin_phone(request):
+        return _error("Admins only.", 403)
+    days = request.query.get("days", "30")
+    days = int(days) if days in ("7", "30", "90") else 30
+    return web.json_response(await asyncio.to_thread(analytics.report, days))
 
 
 async def admin_user(request: web.Request) -> web.Response:
@@ -900,6 +941,8 @@ def make_app() -> web.Application:
     app.router.add_post("/api/feedback", submit_feedback)
     app.router.add_get("/api/admin/overview", admin_overview)
     app.router.add_get("/api/admin/user/{phone}", admin_user)
+    app.router.add_get("/api/admin/analytics", admin_analytics)
+    app.router.add_post("/api/visit", visit)
     app.router.add_post("/answer", answer)
     app.router.add_post("/hangup", hangup)
     app.router.add_get("/stream", call_handler)

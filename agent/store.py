@@ -17,6 +17,8 @@
                                kept as a bare marker after deletion so it can't be credited twice
   feedback/<id>.json           feedback from the website
   schedules/<id>.json          calls booked for later (agent/scheduling.py)
+  visits/<YYYY-MM-DD>.json     website visit counts per IST day (agent/analytics.py); counts
+                               only, no IP addresses or visitor identifiers
 """
 import base64
 import hashlib
@@ -69,8 +71,30 @@ def _list(prefix: str) -> list:
     return [b.name for b in _bucket().list_blobs(prefix=prefix)]
 
 
+def _update(path: str, change, attempts: int = 8):
+    """Read-modify-write that can't lose a concurrent update: the write only lands if
+    the object is unchanged since it was read (generation match), else it retries.
+    `change` gets the current data (None if missing) and returns the new data."""
+    from google.api_core.exceptions import NotFound, PreconditionFailed
+    for _ in range(attempts):
+        blob = _bucket().get_blob(path)
+        try:
+            gen, data = (blob.generation, json.loads(blob.download_as_text(if_generation_match=blob.generation))) \
+                if blob else (0, None)
+        except (NotFound, PreconditionFailed):
+            continue
+        new = change(data)
+        try:
+            _bucket().blob(path).upload_from_string(json.dumps(new, ensure_ascii=False),
+                                                    content_type="application/json", if_generation_match=gen)
+            return new
+        except PreconditionFailed:
+            time.sleep(secrets.randbelow(200) / 1000)
+    raise RuntimeError(f"too much contention updating {path}")
+
+
 # Generic helpers for other modules (alerts, ledgers).
-get_json, put_json = _read, _write
+get_json, put_json, update_json = _read, _write, _update
 
 
 def today_ist() -> str:

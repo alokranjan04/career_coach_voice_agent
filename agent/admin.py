@@ -21,6 +21,8 @@ def _user_row(phone: str, profile: dict, otp: dict) -> dict:
         "phone": phone, "name": profile.get("name", ""), "email": profile.get("email", ""),
         "verified_at": otp.get("first_verified_at") or otp.get("verified_at") or profile.get("verified_at"),
         "source": source.get("source") or "unknown", "campaign": source.get("campaign", ""),
+        "city": ", ".join(p for p in (source.get("city"), source.get("region"), source.get("country")) if p)
+                if source.get("city") else source.get("country", ""),
         "heard_from": profile.get("heard_from", ""),
         "interviews": sum(1 for c in calls if c.get("mode") == "interview"),
         "last_active": profile.get("last_active"),

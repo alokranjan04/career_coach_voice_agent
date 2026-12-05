@@ -567,3 +567,31 @@ input::placeholder, textarea::placeholder { color: #94a3b8; }
 .jd-note { font-size: 13px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 .jd-note.error { color: var(--error); }
 .jd-area.drag { border-color: var(--brand); background: #eef2ff; }
+
+/* ---------- admin: website analytics ---------- */
+.an-note { font-size: 14px; margin: 4px 0 16px; }
+.an-chart-card { padding: 20px; margin-bottom: 20px; }
+.an-chart-card h3, .an-block h3 { font-size: 16px; margin: 0 0 12px; }
+.an-chart { position: relative; }
+.an-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.an-grid-line { stroke: var(--line); stroke-width: 1; }
+.an-axis { stroke: #cbd5e1; stroke-width: 1; }
+.an-tick { fill: var(--muted); font: 11px var(--font); }
+.an-bar-mark { fill: var(--brand); transition: opacity .15s; }
+.an-bar-mark.dim { opacity: .35; }
+.an-hit { fill: transparent; cursor: pointer; }
+.an-tip { position: absolute; top: 0; transform: translateX(-50%); display: grid; gap: 2px; padding: 8px 10px; font-size: 13px;
+  background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px -12px rgba(15, 23, 42, .35); pointer-events: none; white-space: nowrap; }
+.an-tip[hidden] { display: none; }
+.an-table-view { margin-top: 12px; font-size: 14px; }
+.an-table-view summary { cursor: pointer; color: var(--brand); }
+.an-table-view tbody tr { cursor: default; }
+.an-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.an-block { padding: 18px 20px; }
+.an-list { width: 100%; border-collapse: collapse; font-size: 14px; }
+.an-list td { padding: 7px 0; border-top: 1px solid var(--line); vertical-align: top; }
+.an-list tr:first-child td { border-top: 0; }
+.an-key { position: relative; padding-bottom: 10px !important; }
+.an-bar { display: block; height: 3px; margin-top: 5px; border-radius: 2px; background: var(--brand); }
+.an-num { text-align: right; padding-left: 12px !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.an-more { font-size: 13px; margin: 8px 0 0; }

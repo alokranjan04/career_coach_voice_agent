@@ -40,6 +40,7 @@ def world(monkeypatch):
     monkeypatch.setattr(store, "_list", lambda prefix: sorted(k for k in w.db if k.startswith(prefix)))
     monkeypatch.setattr(store, "get_json", store._read)
     monkeypatch.setattr(store, "put_json", store._write)
+    monkeypatch.setattr(store, "update_json", lambda p, change: store._write(p, change(store._read(p))) or store._read(p))
     monkeypatch.setattr(integrations, "append_row", lambda tab, h, r: w.rows.append((tab, dict(zip(h, r)))))
     monkeypatch.setattr(integrations, "read_rows", lambda tab: [r for t, r in w.rows if t == tab])
 
