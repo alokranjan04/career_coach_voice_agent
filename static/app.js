@@ -314,7 +314,10 @@ function renderSession() {
   if (!session.phone) { v.hidden = true; plan.hidden = true; return; }
   v.hidden = false;
   v.textContent = `✓ ${session.phone} is verified on this device${session.first_name ? ` · welcome back, ${session.first_name}` : ""}`;
-  if (!$("phone").value) $("phone").value = session.phone.slice(3);
+  if (!$("phone").value) {
+    $("phone").value = session.phone.slice(3);
+    $("phone").dataset.autofilled = "session";  // a number from a new resume may replace it
+  }
   plan.hidden = false;
   plan.textContent = session.pass_calls_left > 0
     ? `Day pass active · ${session.pass_calls_left} call(s) left`
@@ -362,6 +365,18 @@ async function readContacts(file) {
       el.value = data[id];
       el.dataset.autofilled = "1";
       filled.push(id === "phone" ? "phone number" : id);
+    }
+    // The resume's number differs from the one verified here: show the fields, so the
+    // user sees which number Ava will ring. A new number is verified by a code call first.
+    const resumePhone = toE164($("phone").value);
+    const switched = filled.includes("phone number") && session.phone && resumePhone && resumePhone !== session.phone;
+    if (switched || (session.has_profile && filled.length)) {
+      $("contact-fields").dataset.editing = "1";
+      renderContact();
+    }
+    if (switched) {
+      return autofillNote(`Got it. Your resume has ${resumePhone}, so Ava will call that number. `
+        + `We'll check it's yours with a quick code call first. To use ${session.phone} instead, change the number on the next step.`);
     }
     autofillNote(filled.length
       ? `Got it. We've filled in your ${filled.join(", ").replace(/, ([^,]*)$/, " and $1")} for you.`
