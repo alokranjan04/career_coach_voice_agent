@@ -36,16 +36,21 @@ INTERVIEW_SAVE = {"id": "1", "name": "save_interview_report", "args": {
 class FakeGemini:
     """Greets, then on the first caller audio saves a summary (unless drop=True,
     in which case it closes the session like a dropped call), then says goodbye.
-    Sends usageMetadata each turn like the real service."""
+    Sends usageMetadata each turn like the real service. With go_away=True the first
+    connection hands out a resumption handle and a goAway with the greeting, so the
+    rest of the call must continue on a resumed connection."""
 
-    def __init__(self, drop: bool = False):
+    def __init__(self, drop: bool = False, go_away: bool = False):
         self.drop = drop
+        self.go_away = go_away
+        self.setups = []  # each connection's setup message
         self.prompts = []
         self.tools = []  # tool names offered in each session's setup
         self.server = None
 
     async def handler(self, ws):
         setup = json.loads(await ws.recv())
+        self.setups.append(setup["setup"])
         self.prompts.append(setup["setup"]["systemInstruction"]["parts"][0]["text"])
         names = [f["name"] for t in setup["setup"].get("tools", []) for f in t.get("function_declarations", [])]
         self.tools.append(names)
@@ -59,6 +64,9 @@ class FakeGemini:
         async for raw in ws:
             m = json.loads(raw)
             if m.get("realtimeInput", {}).get("text") == "[CALL_STARTED]":
+                if self.go_away and len(self.setups) == 1:
+                    await ws.send(json.dumps({"sessionResumptionUpdate": {"newHandle": "handle-1", "resumable": True}}))
+                    await ws.send(json.dumps({"goAway": {"timeLeft": "5s"}}))
                 await ws.send(json.dumps({"serverContent": {"outputTranscription": {"text": "Hi, this is Ava."},
                                                             "modelTurn": {"parts": [audio_part()]}}}))
                 await ws.send(json.dumps({"serverContent": {"turnComplete": True}, **usage}))

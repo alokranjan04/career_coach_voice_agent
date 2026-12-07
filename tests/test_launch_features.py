@@ -501,3 +501,96 @@ def test_recovered_notes_keep_only_the_tools_fields(monkeypatch):
     prompt = sent[0]["json"]["contents"][0]["parts"][0]["text"]
     assert "Never invent" in prompt and '"answer_summary"' in prompt and "Caller: Hello" in prompt
     assert recovery.caller_turns(["Coach: Hi", "Caller: Yes, yes.", "Caller: b?n", "Caller: My name is Amrita"]) == 2
+
+
+# ---------- long calls: resumed Gemini sessions and time signals ----------
+
+def test_call_continues_on_a_resumed_gemini_connection_after_goaway(world, monkeypatch):
+    fake = FakeGemini(go_away=True)
+
+    async def go():
+        async with fake as url:
+            monkeypatch.setattr(config, "GEMINI_WS_URL", url)
+            c = await _client(verified_cookie(PHONE))
+            try:
+                assert (await c.post("/api/call", data=form())).status == 200
+                await run_phone_leg(c, world.placed[-1][1])
+            finally:
+                await c.close()
+    run(go())
+    assert len(fake.setups) == 2                                   # one switch
+    assert fake.setups[0]["sessionResumption"] == {}               # asked for handles
+    assert fake.setups[0]["contextWindowCompression"] == {"slidingWindow": {}}
+    assert fake.setups[1]["sessionResumption"] == {"handle": "handle-1"}
+    # The save and goodbye happened on the resumed connection: the summary email went out.
+    assert world.mails and world.mails[-1][1] == "Your career coaching summary and resources"
+
+
+def test_interview_calls_get_thirty_minutes_and_coaching_keeps_ten():
+    assert config.call_limits("interview") == (1500, 1800)
+    assert config.call_limits("coaching") == (config.WRAP_UP_SECS, config.MAX_CALL_SECS)
+
+
+def test_vobiz_line_limit_follows_the_mode(world, monkeypatch):
+    limits = []
+    from agent import vobiz_api
+    monkeypatch.setattr(vobiz_api, "place_call", lambda to, a, h, time_limit=0: limits.append(time_limit) or "req")
+
+    async def go():
+        c = await _client(verified_cookie(PHONE))
+        try:
+            assert (await c.post("/api/call", data=form(mode="interview", iv_role="SDET"))).status == 200
+            monkeypatch.setattr(store, "check_and_record_call", lambda phone: None)
+            monkeypatch.setattr(store, "entitlement", lambda phone, profile: "free")
+            assert (await c.post("/api/call", data=form())).status == 200
+        finally:
+            await c.close()
+    run(go())
+    assert limits == [1800 + 60, config.MAX_CALL_SECS + 60]
+
+
+def test_time_signals_tell_ava_to_close_then_save(world, monkeypatch):
+    from agent import pipeline
+    sent = []
+
+    class Gem:
+        async def send(self, msg):
+            sent.append(json.loads(msg)["realtimeInput"]["text"])
+
+    class WS:
+        closed = False
+
+    call = pipeline.Call({"sid": "s", "name": "A", "email": "", "phone": PHONE, "resume": "r", "mode": "interview"})
+    monkeypatch.setattr(config, "INTERVIEW_WRAP_UP_SECS", 1)
+    monkeypatch.setattr(config, "INTERVIEW_MAX_CALL_SECS", 3)
+    monkeypatch.setattr(config, "FINAL_MINUTE_SECS", 1)
+    run(pipeline._watchdog(WS(), Gem(), call))
+    assert sent[0].startswith("[TIME_CHECK]") and "Do NOT ask any new interview question" in sent[0]
+    assert sent[1].startswith("[FINAL_MINUTE]") and call.end_reason == "time limit"
+
+
+def test_interview_prompt_paces_eight_to_ten_questions_over_thirty_minutes():
+    text = config.system_prompt("Priya", "resume", "(none)", "", False, "interview",
+                                {"role": "PM", "company": "", "type": "mixed", "job_description": ""})
+    assert "EIGHT to TEN questions" in text and "about thirty minutes" in text
+    assert "[FINAL_MINUTE]" in text and "do NOT ask any new interview question" in text
+
+
+def test_long_interview_notes_are_rebuilt_when_the_transcript_covers_more(world, monkeypatch):
+    from agent import pipeline, recovery
+    monkeypatch.setattr(pipeline, "LONG_CALL_SECS", -1)  # treat this call as long
+    three = [{"question": f"Question {i}", "model_answer": "..."} for i in (1, 2, 3)]
+    monkeypatch.setattr(recovery, "notes_from_transcript", lambda *a: {"target_role": "Head of AI", "questions": three})
+
+    async def go():
+        async with FakeGemini() as url:  # Ava saves 2 questions
+            monkeypatch.setattr(config, "GEMINI_WS_URL", url)
+            c = await _client(verified_cookie(PHONE))
+            try:
+                assert (await c.post("/api/call", data=form(mode="interview", iv_role="Head of AI"))).status == 200
+                await run_phone_leg(c, world.placed[-1][1])
+            finally:
+                await c.close()
+    run(go())
+    body = world.mails[-1][2]
+    assert "3. Question 3" in body and "Your call ended before" not in body

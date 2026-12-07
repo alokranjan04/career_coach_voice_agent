@@ -53,9 +53,23 @@ SESSIONS_BUCKET = env("SESSIONS_BUCKET")
 CALL_COOLDOWN_SECS = int(env("CALL_COOLDOWN_SECS", "300"))
 MAX_CALLS_PER_DAY = int(env("MAX_CALLS_PER_DAY", "3"))
 
-# Gemini audio sessions are capped at 15 minutes: nudge a recap, then end cleanly.
+# Call length per mode: (start the close at, hard limit). Ava gets [TIME_CHECK] at the
+# first, [FINAL_MINUTE] FINAL_MINUTE_SECS before the second, and the line ends at the
+# second. Gemini sessions go past 15 minutes with context-window compression and
+# reconnect with session resumption (agent/pipeline.py GeminiLink).
 WRAP_UP_SECS = int(env("WRAP_UP_SECS", "660"))
 MAX_CALL_SECS = int(env("MAX_CALL_SECS", "840"))
+INTERVIEW_WRAP_UP_SECS = int(env("INTERVIEW_WRAP_UP_SECS", "1500"))   # 25 min
+INTERVIEW_MAX_CALL_SECS = int(env("INTERVIEW_MAX_CALL_SECS", "1800"))  # 30 min
+FINAL_MINUTE_SECS = 75
+MAX_GEMINI_RECONNECTS = 6
+
+
+def call_limits(mode: str) -> tuple:
+    """(wrap-up seconds, hard limit seconds) for a call mode."""
+    if mode == "interview":
+        return INTERVIEW_WRAP_UP_SECS, INTERVIEW_MAX_CALL_SECS
+    return WRAP_UP_SECS, MAX_CALL_SECS
 MAX_RESUME_BYTES = 5 * 1024 * 1024
 MAX_RESUME_CHARS = 15000
 

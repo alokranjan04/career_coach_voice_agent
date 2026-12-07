@@ -194,7 +194,7 @@ function renderReferral() {
   const max = cfg.free_calls_max;
   $("share-text").textContent = `Each friend who has their first call earns you a free call, up to ${max} free calls in total.`
     + (session.referral_bonus ? ` You've earned ${session.referral_bonus} so far.` : "");
-  const message = `I've been using Ava, an AI career coach that calls you for a 10-minute career chat or interview practice. Your first call is free: ${link}`;
+  const message = `I've been using Ava, an AI career coach that calls you for a 10-minute career chat or 30 minutes of interview practice. Your first call is free: ${link}`;
   $("share-wa").href = `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 
@@ -237,6 +237,7 @@ function selectMode(mode) {
   // A job description names the role; ask for it only when there isn't one.
   $("iv-role-row").hidden = !interview || jdLength() >= minJd();
   $("call-title").textContent = interview ? "Almost ready for your interview practice" : "Where should Ava call you?";
+  $("call-length").textContent = interview ? "about 30 minutes" : "about 10 minutes";
   $("start-btn").querySelector(".btn-label").textContent = startLabel();
   if (interview) {
     const last = session.last_interview || {};

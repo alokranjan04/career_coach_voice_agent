@@ -27,6 +27,7 @@ from agent import (config, costs, integrations, obs, quality, recovery, resource
 GREETING_GUARD_MAX_SECS = 20   # release caller audio even if the greeting never completes
 POST_SAVE_MAX_SECS = 30        # hang up even if the goodbye never arrives
 HANGUP_PAD_SECS = 0.8          # let the phone finish playing the goodbye
+LONG_CALL_SECS = 900           # past this, check the saved interview notes against the transcript
 NOT_SHARED = "(not shared: the user didn't allow team review)"
 
 
@@ -51,6 +52,7 @@ class Call:
         self.tool_running = False
         self.closing = False
         self.wrap_up_sent = False
+        self.final_minute_sent = False
         self.end_reason = "caller hung up"
         self.end_after_turn = False      # a call-ending tool succeeded
         self.end_requested_at = 0.0
@@ -90,7 +92,108 @@ def _setup_message(call: Call) -> dict:
             call.name, call.resume, call.history, call.email, call.whatsapp, call.mode, call.interview,
             call.job_description)}]},
         "tools": config.TOOLS[call.mode],
+        # Past 15 minutes an audio session needs a sliding context window, and Google
+        # replaces the connection every so often: resumption handles let it continue.
+        "contextWindowCompression": {"slidingWindow": {}},
+        "sessionResumption": {},
     }}
+
+
+class GeminiLink:
+    """One Gemini Live session that may span several WebSocket connections.
+
+    Google sends goAway some time before it closes a connection. We wait for the
+    current turn to finish (so Ava isn't cut off mid-sentence), then open a new
+    connection with the latest resumption handle; the conversation carries on with
+    its context. Callers use send() and messages() and never see the switch."""
+
+    def __init__(self, call: "Call"):
+        self.call = call
+        self.ws = None
+        self.handle = ""
+        self.switch_pending = False
+        self.reconnects = 0
+        self._lock = asyncio.Lock()
+
+    async def connect(self) -> None:
+        setup = _setup_message(self.call)
+        if self.handle:
+            setup["setup"]["sessionResumption"] = {"handle": self.handle}
+        ws = await websockets.connect(config.GEMINI_WS_URL, open_timeout=15, ping_interval=20,
+                                      ping_timeout=20, max_size=None)
+        try:
+            await ws.send(json.dumps(setup))
+            first = json.loads(await asyncio.wait_for(ws.recv(), timeout=10))
+            if "setupComplete" not in first:
+                raise RuntimeError(f"Gemini setup rejected: {first}")
+        except BaseException:
+            await ws.close()
+            raise
+        old, self.ws = self.ws, ws
+        if old is not None:
+            asyncio.create_task(old.close())
+
+    async def _switch(self, why: str) -> None:
+        async with self._lock:
+            self.switch_pending = False
+            if self.reconnects >= config.MAX_GEMINI_RECONNECTS:
+                raise RuntimeError("too many Gemini reconnects")
+            self.reconnects += 1
+            t = time.time()
+            await self.connect()
+            self.call.log(f"Gemini session continued on a new connection ({why}) in {time.time() - t:.1f}s",
+                          event="gemini_resumed", reconnects=self.reconnects)
+
+    async def send(self, msg: str) -> None:
+        async with self._lock:  # during a switch, wait for the new connection
+            ws = self.ws
+        try:
+            await ws.send(msg)
+        except websockets.ConnectionClosed:
+            if not self.handle or self.call.closing:
+                raise
+            # Closed under us: a switch is on its way via messages(); the frame is dropped.
+
+    def _can_resume(self, error=None) -> bool:
+        code = getattr(error, "code", None)
+        return bool(self.handle) and not self.call.closing and code not in (1007, 1011)
+
+    async def messages(self):
+        """Server messages as dicts, across connection switches."""
+        while True:
+            ws = self.ws
+            try:
+                async for raw in ws:
+                    data = json.loads(raw)
+                    update = data.get("sessionResumptionUpdate")
+                    if update is not None:
+                        if update.get("resumable") and update.get("newHandle"):
+                            self.handle = update["newHandle"]
+                        continue
+                    if "goAway" in data:
+                        self.call.log(f"Gemini goAway: {data['goAway']}", event="gemini_goaway")
+                        self.switch_pending = True
+                        continue
+                    yield data
+                    if self.switch_pending and data.get("serverContent", {}).get("turnComplete") \
+                            and not self.call.closing:
+                        await self._switch("goAway")
+                        break
+                else:
+                    if ws is self.ws:  # closed without a switch
+                        if not self._can_resume():
+                            return
+                        await self._switch("connection closed")
+            except websockets.ConnectionClosed as e:
+                if ws is not self.ws:
+                    continue  # the old connection closing after a switch
+                if not self._can_resume(e):
+                    raise
+                await self._switch(f"connection closed {e.code}")
+
+    async def close(self) -> None:
+        if self.ws is not None:
+            await self.ws.close()
 
 
 def _transcription(data: dict, sc: dict, kind: str) -> str:
@@ -130,13 +233,10 @@ async def call_handler(request: web.Request) -> web.WebSocketResponse:
     await asyncio.to_thread(store.update, call.sid, status="in_call", token="")  # token is single-use
     # The call connected: count it against the free allowance or the day pass.
     await asyncio.to_thread(store.consume_call, call.phone, call.entitlement)
+    gem = GeminiLink(call)
     try:
-        async with websockets.connect(config.GEMINI_WS_URL, open_timeout=15, ping_interval=20,
-                                      ping_timeout=20, max_size=None) as gem:
-            await gem.send(json.dumps(_setup_message(call)))
-            first = json.loads(await asyncio.wait_for(gem.recv(), timeout=10))
-            if "setupComplete" not in first:
-                raise RuntimeError(f"Gemini setup rejected: {first}")
+        await gem.connect()
+        try:
             # Ask the model to speak first (the prompt defines the greeting).
             await gem.send(json.dumps({"realtimeInput": {"text": "[CALL_STARTED]"}}))
 
@@ -149,6 +249,8 @@ async def call_handler(request: web.Request) -> web.WebSocketResponse:
             for job in done:
                 if job.exception():
                     call.log(f"task error: {job.exception()!r}", event="call_error", severity="ERROR")
+        finally:
+            await gem.close()
     except websockets.ConnectionClosed as e:
         # Invalid key (1007) and depleted credits (1011) surface here, not at connect.
         call.log(f"Gemini closed the session: code={e.code} reason={e.reason}", event="gemini_closed",
@@ -215,8 +317,7 @@ async def _phone_to_gemini(ws, gem, phone, call: Call) -> None:
 
 async def _gemini_to_phone(ws, gem, phone, call: Call) -> None:
     down_state = None
-    async for raw in gem:
-        data = json.loads(raw)
+    async for data in gem.messages():
         sc = data.get("serverContent", {})
         if "usageMetadata" in data:
             call.usage.add_live(data["usageMetadata"])  # one report per turn, summed for billing
@@ -263,9 +364,6 @@ async def _gemini_to_phone(ws, gem, phone, call: Call) -> None:
         if "toolCall" in data:
             await _run_tools(gem, data["toolCall"], call)
 
-        if "goAway" in data:
-            call.log(f"Gemini goAway: {data['goAway']}", event="gemini_goaway", severity="WARNING")
-
 
 async def _run_tools(gem, tool_call: dict, call: Call) -> None:
     responses = []
@@ -291,7 +389,18 @@ async def _run_tools(gem, tool_call: dict, call: Call) -> None:
         await gem.send(json.dumps({"toolResponse": {"functionResponses": responses}}))
 
 
+# What Ava is told as time runs out. Coaching keeps the bare marker its prompt and
+# regression test know; interview practice spells it out (Ava ignored the bare one).
+TIME_CHECK_TEXT = {
+    "interview": "[TIME_CHECK] About five minutes are left. Do NOT ask any new interview question. "
+                 "Finish the feedback you are giving in a sentence or two, then go to THE CLOSE now.",
+}
+FINAL_MINUTE_TEXT = ("[FINAL_MINUTE] The call ends in about one minute. Stop now: call the save tool "
+                     "immediately with everything so far, then say a warm goodbye in one or two sentences.")
+
+
 async def _watchdog(ws, gem, call: Call) -> None:
+    wrap_up, limit = config.call_limits(call.mode)
     while not ws.closed:
         await asyncio.sleep(1)
         elapsed = time.time() - call.t0
@@ -299,11 +408,16 @@ async def _watchdog(ws, gem, call: Call) -> None:
             call.log("no goodbye after save — hanging up", severity="WARNING")
             call.end_reason = "completed"
             return
-        if elapsed > config.WRAP_UP_SECS and not call.wrap_up_sent and not call.end_after_turn:
+        if elapsed > wrap_up and not call.wrap_up_sent and not call.end_after_turn:
             call.wrap_up_sent = True
             call.log("time check — asking the coach to recap")
-            await gem.send(json.dumps({"realtimeInput": {"text": "[TIME_CHECK]"}}))
-        if elapsed > config.MAX_CALL_SECS:
+            await gem.send(json.dumps({"realtimeInput": {"text": TIME_CHECK_TEXT.get(call.mode, "[TIME_CHECK]")}}))
+        if elapsed > limit - config.FINAL_MINUTE_SECS and not call.final_minute_sent and not call.end_after_turn:
+            call.final_minute_sent = True
+            call.log("final minute — asking the coach to save and say goodbye")
+            await gem.send(json.dumps({"realtimeInput": {"text": FINAL_MINUTE_TEXT}}))
+        # A goodbye already under way gets a little longer to finish.
+        if elapsed > limit + (30 if call.end_after_turn else 0):
             call.log("call time limit reached", severity="WARNING")
             call.end_reason = "time limit"
             return
@@ -353,6 +467,11 @@ def _study_topics(report: dict) -> list:
     questions = report.get("questions")
     return [q["learn_topic"] for q in questions if isinstance(q, dict) and _text(q.get("learn_topic"))] \
         if isinstance(questions, list) else []
+
+
+def _question_count(report: dict) -> int:
+    questions = (report or {}).get("questions")
+    return len(questions) if isinstance(questions, list) else 0
 
 
 def _interview_email(call: Call, links: dict | None = None) -> str:
@@ -446,6 +565,18 @@ def _after_call(call: Call) -> None:
             tool = recovery.save_tool(call.mode)["name"]
             _step(call, "recovered_row", tools.save_record, tool, tools.spec_for(tool), call, notes)
             call.log("notes written from the transcript", event="notes_recovered", mode=call.mode)
+
+    # A long interview may have outgrown Ava's context window (it slides past ~15 minutes),
+    # so her saved notes can miss the first questions: rebuild them from the full
+    # transcript and keep whichever covers more questions.
+    elif (call.summary and call.mode == "interview" and duration > LONG_CALL_SECS
+          and config.GEMINI_API_KEY and not call.recovered):
+        full = _step(call, "full_notes", recovery.notes_from_transcript, text, call.mode,
+                     call.resume, call.job_description, call.usage) or {}
+        if _question_count(full) > _question_count(call.summary):
+            call.log(f"notes rebuilt from the full transcript: {_question_count(full)} questions, "
+                     f"Ava saved {_question_count(call.summary)}", event="notes_rebuilt")
+            call.summary = full
 
     found, wa_sid, wa_cost = {}, "", 0.0
     if call.summary and call.mode == "interview":

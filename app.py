@@ -340,7 +340,8 @@ def _place_call(phone: str, profile: dict, call_background: str, mode: str, inte
     rec = store.create({**profile, "resume": call_background}, kind, mode, interview, job_description)
     try:
         vobiz_api.place_call(phone, f"{base}/answer?sid={rec['sid']}&token={rec['token']}",
-                             f"{base}/hangup?sid={rec['sid']}")
+                             f"{base}/hangup?sid={rec['sid']}",
+                             time_limit=config.call_limits(mode)[1] + 60)  # Ava ends it first
     except vobiz_api.CallError as e:
         store.update(rec["sid"], status="failed", resume="", token="")
         obs.log("call_place_failed", str(e), severity="ERROR", call_id=rec["sid"])
@@ -478,7 +479,8 @@ def _booking_email(name: str, email: str, at: float, mode: str) -> None:
     body = "\n".join([
         f"Hi {name.split(' ')[0] or 'there'},", "",
         f"You're booked. Ava will call you on {scheduling.label(at)} (IST) for your {what}.",
-        "The call comes from +91 80654 81243 and takes about 10 minutes. Keep your phone close!", "",
+        f"The call comes from +91 80654 81243 and takes about {30 if mode == 'interview' else 10} minutes. "
+        "Keep your phone close!", "",
         f"To change or cancel, open {config.SITE_URL}/#start on the phone or computer you booked from.", "",
         "See you then,", "Ava"])
     try:
