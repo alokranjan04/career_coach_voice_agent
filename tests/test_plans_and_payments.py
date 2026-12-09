@@ -49,11 +49,11 @@ def _use_free_calls(world, monkeypatch, n: int, min_secs: int = 0):
     return run(go())
 
 
-def test_new_user_gets_one_free_call_then_payment_required(world, monkeypatch):
+def test_new_user_gets_two_free_calls_then_payment_required(world, monkeypatch):
     status, body = _use_free_calls(world, monkeypatch, config.FREE_CALLS)
-    assert config.FREE_CALLS == 1
+    assert config.FREE_CALLS == 2
     assert status == 402 and body["payment_required"] and "Invite a friend" in body["error"]
-    assert store.free_calls_used(PHONE) == 1 and store.free_calls_left(PHONE) == 0
+    assert store.free_calls_used(PHONE) == 2 and store.free_calls_left(PHONE) == 0
 
 
 def test_a_call_dropped_in_the_first_minute_gives_the_free_call_back(world, monkeypatch):
@@ -65,7 +65,7 @@ def test_a_call_dropped_in_the_first_minute_gives_the_free_call_back(world, monk
 
 def test_refund_gives_back_a_free_call_or_a_day_pass_call(world):
     store.consume_call(PHONE, "free")
-    assert store.refund_call(PHONE, "free") and store.free_calls_left(PHONE) == 1
+    assert store.refund_call(PHONE, "free") and store.free_calls_left(PHONE) == 2
     assert not store.refund_call(PHONE, "free")  # never below zero
     store.save_profile({"phone": PHONE, "passes": [{"expires_at": 4e9, "calls_used": 1}]})
     assert store.refund_call(PHONE, "pass")

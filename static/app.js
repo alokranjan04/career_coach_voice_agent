@@ -194,7 +194,7 @@ function renderReferral() {
   const max = cfg.free_calls_max;
   $("share-text").textContent = `Each friend who has their first call earns you a free call, up to ${max} free calls in total.`
     + (session.referral_bonus ? ` You've earned ${session.referral_bonus} so far.` : "");
-  const message = `I've been using Ava, an AI career coach that calls you for a 10-minute career chat or 30 minutes of interview practice. Your first call is free: ${link}`;
+  const message = `I've been using Ava, an AI career coach that calls you for a 10-minute career chat or 30 minutes of interview practice. Your first 2 calls are free: ${link}`;
   $("share-wa").href = `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 

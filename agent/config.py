@@ -92,7 +92,7 @@ SESSION_DAYS = int(env("SESSION_DAYS", "180"))  # a verified number isn't asked 
 # New users get FREE_CALLS; each friend they refer who has a real first call adds
 # REFERRAL_BONUS_CALLS, up to FREE_CALLS_MAX. Users who joined when everyone got
 # LEGACY_FREE_CALLS keep that allowance.
-FREE_CALLS = int(env("FREE_CALLS", "1"))
+FREE_CALLS = int(env("FREE_CALLS", "2"))
 FREE_CALLS_MAX = int(env("FREE_CALLS_MAX", "3"))
 LEGACY_FREE_CALLS = 3
 REFERRAL_BONUS_CALLS = int(env("REFERRAL_BONUS_CALLS", "1"))

@@ -143,8 +143,10 @@ def _refer_and_call(world, monkeypatch, referrer=PHONE, friend=FRIEND, seconds=1
     run(go())
 
 
-def test_new_users_start_with_one_free_call(world):
-    assert store.free_calls_left(PHONE) == config.FREE_CALLS == 1
+def test_new_users_start_with_two_free_calls(world):
+    assert store.free_calls_left(PHONE) == config.FREE_CALLS == 2
+    store.consume_call(PHONE, "free")
+    assert store.free_calls_left(PHONE) == 1
     store.consume_call(PHONE, "free")
     assert store.free_calls_left(PHONE) == 0
     assert json.loads(world.db[f"usage/{store.phone_hash(PHONE)}.json"])["plan"] == store.USAGE_PLAN
@@ -153,6 +155,7 @@ def test_new_users_start_with_one_free_call(world):
 def test_referral_earns_a_free_call_after_the_friends_first_real_call(world, monkeypatch):
     monkeypatch.setattr(config, "REFERRAL_MIN_SECS", 0)
     store.save_profile({"phone": PHONE, "name": "Alok Ranjan", "email": "alok@example.com"})
+    store.consume_call(PHONE, "free")
     store.consume_call(PHONE, "free")
     assert store.free_calls_left(PHONE) == 0
 
@@ -209,7 +212,7 @@ def test_session_shows_referral_link_and_allowance(world):
         finally:
             await c.close()
     s = run(go())
-    assert s["free_calls_left"] == 1 and s["referral_bonus"] == 0
+    assert s["free_calls_left"] == 2 and s["referral_bonus"] == 0
     assert s["referral_link"].endswith(f"/?ref={store.referral_code(PHONE)}")
 
 
